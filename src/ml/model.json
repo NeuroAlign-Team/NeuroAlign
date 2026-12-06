@@ -1,0 +1,8 @@
+{
+  "classes": ["clean", "lean", "shrug", "combined"],
+  "features": ["peakLean", "peakShrug", "minTorso", "peakArm", "durationMs", "riseSpeed"],
+  "mean": [],
+  "std": [],
+  "coef": [],
+  "intercept": []
+}
