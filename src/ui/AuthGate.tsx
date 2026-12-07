@@ -165,7 +165,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
     return (
       <main className="auth-page">
         <section className="auth-standalone" aria-labelledby="auth-title">
-          <div className="auth-brand mb-8"><span className="auth-brand-mark"><img src="/neuroalign-mark.png" alt="" /></span><span>NeuroAlign</span></div>
+          <div className="auth-brand mb-8"><span className="auth-brand-mark"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>NeuroAlign</span></div>
           <h1 className="m-0 max-w-full break-words text-2xl font-extrabold leading-tight" id="auth-title">{t(language, "serviceNotReady")}</h1>
           <p className="mb-0 mt-3 leading-relaxed text-[#bac4cc]">Add the Supabase project URL and public key to the local environment file, then restart the website.</p>
         </section>
@@ -177,7 +177,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
     return (
       <main className="auth-page">
         <section className="auth-standalone" aria-labelledby="auth-title">
-          <div className="auth-brand mb-8"><span className="auth-brand-mark"><img src="/neuroalign-mark.png" alt="" /></span><span>NeuroAlign</span></div>
+          <div className="auth-brand mb-8"><span className="auth-brand-mark"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>NeuroAlign</span></div>
           <h1 id="auth-title">{t(language, "newPassword")}</h1>
           <form className="auth-form" onSubmit={(event) => void updatePassword(event)}>
             <label className="auth-field" htmlFor="new-password">{t(language, "newPassword")}
@@ -215,7 +215,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
       <section className="auth-layout" aria-labelledby="auth-title">
         <div className="auth-main">
           <header className="auth-topbar">
-            <div className="auth-brand"><span className="auth-brand-mark"><img src="/neuroalign-mark.png" alt="" /></span><span>NeuroAlign</span></div>
+            <div className="auth-brand"><span className="auth-brand-mark"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>NeuroAlign</span></div>
             <div className="auth-language" aria-label="Language">
               <button type="button" aria-pressed={language === "en"} onClick={() => onLanguageChange("en")}>EN</button>
               <button type="button" aria-pressed={language === "ta"} onClick={() => onLanguageChange("ta")}>தமிழ்</button>
@@ -274,7 +274,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
         </div>
         <aside className="auth-story" aria-label={t(language, "authArtTitle")}>
           <span className="auth-story-label">{t(language, "trainingAid")}</span>
-          <div className="auth-story-art" aria-hidden="true"><img src="/neuroalign-mark.png" alt="" width="854" height="757" /></div>
+          <div className="auth-story-art" aria-hidden="true"><img src="/neuroalign-mark-ivory.png" alt="" width="854" height="757" /></div>
           <div className="auth-story-copy">
             <h2>{t(language, "authArtTitle")}</h2>
             <p>{t(language, "authArtCopy")}</p>
