@@ -12,7 +12,7 @@ In the Supabase project, open **SQL Editor**, create a query, paste the contents
 
 In Supabase, open **Authentication → URL Configuration**. Set the Site URL to the deployed website URL. Add `http://localhost:5173` and the deployed website URL to the allowed redirect URLs. Add any Vercel preview URL patterns used by the team.
 
-The app asks for an email address and sends a one-time sign-in link. Supabase may require a custom SMTP sender before sending email reliably to real users.
+The app uses an email address and password. Supabase sends one verification email when an account is created; after that, the patient signs in with the password, and the app keeps them signed in on that device. A reset email is sent only if they forget the password. Supabase may require a custom SMTP sender before sending email reliably to real users.
 
 The current exercise screen still uses simulated measurements. Do not treat its session results as real patient records. The online session table and storage functions are prepared, but real session syncing should be connected after the camera pipeline replaces the simulation.
 
