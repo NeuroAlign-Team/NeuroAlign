@@ -158,7 +158,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
   }
 
   if (!ready) {
-    return <main className="grid min-h-screen place-items-center bg-[#172e43] p-6 text-[#e4e1d0]">{t(language, "loadingAccount")}</main>;
+    return <main className="grid min-h-screen place-items-center bg-[#071321] p-6 text-[#FFFEF2]">{t(language, "loadingAccount")}</main>;
   }
 
   if (!supabaseConfigured || !supabase) {
