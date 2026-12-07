@@ -20,6 +20,7 @@ import {
   Ruler,
 } from "@phosphor-icons/react";
 import Collector from "@/pages/Collector";
+import AuthGate from "@/ui/AuthGate";
 import ExpandingTabs, { type ExpandingTabItem } from "@/components/ui/expanding-tabs";
 import { useSession, type Exercise, type Light, type Mode, type Side } from "@/ui/hooks/useSession";
 import type { MessageKey as CoreMessageKey } from "@/types";
@@ -266,9 +267,8 @@ function LeanChart({ values, label }: { values: number[]; label: string }) {
   );
 }
 
-function NeuroAlignExperience() {
+function NeuroAlignExperience({ language, setLanguage }: { language: Language; setLanguage: (language: Language) => void }) {
   const [screen, setScreen] = useState<Screen>("home");
-  const [language, setLanguage] = useState<Language>("en");
   const [mode, setMode] = useState<Mode>("stroke");
   const [exercise, setExercise] = useState<Exercise>("front_raise");
   const [side, setSide] = useState<Side>("right");
@@ -547,6 +547,11 @@ function NeuroAlignExperience() {
 }
 
 export default function App() {
+  const [language, setLanguage] = useState<Language>("en");
   if (window.location.pathname === "/collector") return <Collector />;
-  return <NeuroAlignExperience />;
+  return (
+    <AuthGate language={language} onLanguageChange={setLanguage}>
+      <NeuroAlignExperience language={language} setLanguage={setLanguage} />
+    </AuthGate>
+  );
 }
