@@ -112,7 +112,7 @@ function Header({
   return (
     <header className="app-header">
       <div className="brand" aria-label={t(language, "appName")}>
-        <div className="brand-mark" aria-hidden="true"><img className="brand-logo" src="/neuroalign-mark.png" alt="" width="854" height="757" /></div>
+        <div className="brand-mark" aria-hidden="true"><img className="brand-logo" src="/neuroalign-mark-ivory.png" alt="" width="854" height="757" /></div>
         <div className="brand-name">{t(language, "appName")}</div>
       </div>
       <nav className="hidden lg:block" aria-label={`${t(language, "appName")} navigation`}>
@@ -440,7 +440,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                 </div>
                 <div className="hero-art" aria-hidden="true">
                   <div className="hero-logo-wrap">
-                    <img className="hero-logo" src="/neuroalign-mark.png" alt="" width="854" height="757" fetchPriority="high" decoding="async" />
+                    <img className="hero-logo" src="/neuroalign-mark-ivory.png" alt="" width="854" height="757" fetchPriority="high" decoding="async" />
                   </div>
                 </div>
                   <div className="home-flow">
