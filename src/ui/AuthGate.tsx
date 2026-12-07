@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase, supabaseConfigured } from "@/lib/supabase";
 import { t, type Language } from "@/ui/i18n";
@@ -9,8 +9,31 @@ type AuthGateProps = {
   onLanguageChange: (language: Language) => void;
 };
 
+const AccountActionsContext = createContext<{ signOut: () => void } | null>(null);
+
+export function useAccountActions() {
+  const actions = useContext(AccountActionsContext);
+  if (!actions) throw new Error("Account actions are only available inside AuthGate.");
+  return actions;
+}
+
 type AuthMode = "sign-in" | "sign-up";
-type Notice = "verifyEmailOnce" | "resetEmailSent" | "passwordUpdated";
+type Notice = "signUpNeedsAction" | "resetEmailSent" | "passwordUpdated";
+type AuthFailure = "wrongCredentials" | "emailNotConfirmed" | "emailAlreadyUsed" | "weakPassword" | "connectionProblem" | "emailDeliveryRestricted" | "emailRateLimited" | "accountProblem" | "emailRequired";
+
+function getAuthFailure(error: unknown, mode: AuthMode): AuthFailure {
+  const details = error as { code?: string; message?: string } | null;
+  const code = details?.code?.toLowerCase() ?? "";
+  const message = details?.message?.toLowerCase() ?? "";
+  if (["invalid_credentials", "invalid_login_credentials"].includes(code)) return "wrongCredentials";
+  if (code === "email_not_confirmed") return "emailNotConfirmed";
+  if (["email_exists", "user_already_exists"].includes(code)) return "emailAlreadyUsed";
+  if (code === "weak_password" || message.includes("password should be at least")) return "weakPassword";
+  if (code === "email_address_not_authorized" || message.includes("email address not authorized")) return "emailDeliveryRestricted";
+  if (code === "over_email_send_rate_limit" || message.includes("email rate limit exceeded")) return "emailRateLimited";
+  if (message.includes("fetch failed") || message.includes("network") || message.includes("failed to fetch")) return "connectionProblem";
+  return mode === "sign-in" ? "wrongCredentials" : "accountProblem";
+}
 
 export default function AuthGate({ children, language, onLanguageChange }: AuthGateProps) {
   const [user, setUser] = useState<User | null>(null);
@@ -23,7 +46,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
   const [sending, setSending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<AuthFailure | null>(null);
 
   useEffect(() => {
     if (!supabase) {
@@ -45,7 +68,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
     void supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (!active) return;
       setUser(data.session?.user ?? null);
-      setError(Boolean(sessionError));
+      setError(sessionError ? "connectionProblem" : null);
       setReady(true);
     });
 
@@ -60,65 +83,78 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
     if (!supabase) return;
     setSending(true);
     setNotice(null);
-    setError(false);
+    setError(null);
+    try {
+      if (mode === "sign-up") {
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { emailRedirectTo: window.location.origin },
+        });
+        if (signUpError) setError(getAuthFailure(signUpError, mode));
+        else if (data.session) setUser(data.user);
+        else setNotice("signUpNeedsAction");
+        return;
+      }
 
-    if (mode === "sign-up") {
-      const { data, error: signUpError } = await supabase.auth.signUp({
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
-        options: { emailRedirectTo: window.location.origin },
       });
+      if (signInError) setError(getAuthFailure(signInError, mode));
+      else setUser(data.user);
+    } catch (requestError) {
+      setError(getAuthFailure(requestError, mode));
+    } finally {
       setSending(false);
-      if (signUpError) setError(true);
-      else if (data.session) setUser(data.user);
-      else setNotice("verifyEmailOnce");
-      return;
     }
-
-    const { data, error: signInError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-    setSending(false);
-    if (signInError) setError(true);
-    else setUser(data.user);
   }
 
   async function sendPasswordReset() {
     if (!supabase || !email.trim()) {
-      setError(true);
+      setError("emailRequired");
       return;
     }
     setSending(true);
     setNotice(null);
-    setError(false);
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: window.location.origin,
-    });
-    setSending(false);
-    if (resetError) setError(true);
-    else setNotice("resetEmailSent");
+    setError(null);
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: window.location.origin,
+      });
+      if (resetError) setError(getAuthFailure(resetError, "sign-in"));
+      else setNotice("resetEmailSent");
+    } catch (requestError) {
+      setError(getAuthFailure(requestError, "sign-in"));
+    } finally {
+      setSending(false);
+    }
   }
 
   async function updatePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase) return;
     setSending(true);
-    setError(false);
-    const { data, error: updateError } = await supabase.auth.updateUser({ password: newPassword });
-    setSending(false);
-    if (updateError) setError(true);
-    else {
-      setRecoveryMode(false);
-      setUser(data.user);
-      setNotice("passwordUpdated");
+    setError(null);
+    try {
+      const { data, error: updateError } = await supabase.auth.updateUser({ password: newPassword });
+      if (updateError) setError(getAuthFailure(updateError, "sign-up"));
+      else {
+        setRecoveryMode(false);
+        setUser(data.user);
+        setNotice("passwordUpdated");
+      }
+    } catch (requestError) {
+      setError(getAuthFailure(requestError, "sign-up"));
+    } finally {
+      setSending(false);
     }
   }
 
   async function signOut() {
     if (!supabase) return;
     const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
-    setError(Boolean(signOutError));
+    setError(signOutError ? "accountProblem" : null);
   }
 
   if (!ready) {
@@ -156,7 +192,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
             </label>
             <button className="min-h-14 rounded-2xl bg-[#34e0c9] px-5 font-extrabold text-[#071110] transition hover:bg-[#6cf0dd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-wait disabled:opacity-60" disabled={sending} type="submit">{t(language, "savePassword")}</button>
           </form>
-          {error && <p className="mb-0 mt-5 rounded-2xl border border-[#f06d73]/30 bg-[#f06d73]/10 p-4 text-sm text-[#ffc4c4]" role="alert">{t(language, "signInError")}</p>}
+          {error && <p className="mb-0 mt-5 rounded-2xl border border-[#f06d73]/30 bg-[#f06d73]/10 p-4 text-sm text-[#ffc4c4]" role="alert">{t(language, error)}</p>}
         </section>
       </main>
     );
@@ -164,15 +200,9 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
 
   if (user) {
     return (
-      <>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#101314] px-4 py-2 text-sm text-[#c8d5d3] sm:px-8">
-          <span className="min-w-0 truncate">{t(language, "accountEmail")}: <strong>{user.email}</strong></span>
-          <button className="rounded-full border border-white/15 px-4 py-2 font-bold transition hover:bg-white/[.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#34e0c9]" type="button" onClick={() => void signOut()}>
-            {t(language, "signOut")}
-          </button>
-        </div>
+      <AccountActionsContext.Provider value={{ signOut: () => void signOut() }}>
         {children}
-      </>
+      </AccountActionsContext.Provider>
     );
   }
 
@@ -188,8 +218,8 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
             <button className="rounded-full px-3 py-2 text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#34e0c9]" type="button" aria-pressed={language === "ta"} onClick={() => onLanguageChange("ta")}>தமிழ்</button>
           </div>
         </div>
-        <h1 className="m-0 max-w-full break-words text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl" id="auth-title">{t(language, "signInTitle")}</h1>
-        <p className="mb-0 mt-3 leading-relaxed text-[#a3a3ab]">{t(language, "signInLead")}</p>
+        <h1 className="m-0 max-w-full break-words text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl" id="auth-title">{t(language, mode === "sign-up" ? "createAccountTitle" : "signInTitle")}</h1>
+        <p className="mb-0 mt-3 leading-relaxed text-[#a3a3ab]">{t(language, mode === "sign-up" ? "createAccountLead" : "signInLead")}</p>
         <form className="mt-7 grid gap-4" onSubmit={(event) => void submitCredentials(event)}>
           <label className="grid gap-2 text-sm font-bold" htmlFor="sign-in-email">{t(language, "emailLabel")}
             <input
@@ -227,14 +257,14 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
           </button>
         </form>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
-          <button className="min-h-11 text-[#a4f4e9] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#34e0c9]" type="button" onClick={() => { setMode(mode === "sign-in" ? "sign-up" : "sign-in"); setNotice(null); setError(false); }}>
+          <button className="min-h-11 text-[#a4f4e9] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#34e0c9]" type="button" onClick={() => { setMode(mode === "sign-in" ? "sign-up" : "sign-in"); setNotice(null); setError(null); }}>
             {t(language, mode === "sign-in" ? "needAccount" : "existingAccount")}
           </button>
           {mode === "sign-in" && <button className="min-h-11 text-[#a4f4e9] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#34e0c9]" type="button" onClick={() => void sendPasswordReset()}>{t(language, "forgotPassword")}</button>}
         </div>
         <p className="mb-0 mt-3 text-sm leading-relaxed text-[#a3a3ab]">{t(language, "staySignedIn")}</p>
         {noticeCopy && <p className="mb-0 mt-5 rounded-2xl border border-[#34e0c9]/30 bg-[#34e0c9]/10 p-4 text-sm leading-relaxed text-[#b9fff5]" role="status">{noticeCopy}</p>}
-        {error && <p className="mb-0 mt-5 rounded-2xl border border-[#f06d73]/30 bg-[#f06d73]/10 p-4 text-sm leading-relaxed text-[#ffc4c4]" role="alert">{t(language, "signInError")}</p>}
+        {error && <p className="mb-0 mt-5 rounded-2xl border border-[#f06d73]/30 bg-[#f06d73]/10 p-4 text-sm leading-relaxed text-[#ffc4c4]" role="alert">{t(language, error)}</p>}
       </section>
     </main>
   );

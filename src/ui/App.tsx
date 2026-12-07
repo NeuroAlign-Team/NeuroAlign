@@ -10,7 +10,6 @@ import {
   ClockCounterClockwise,
   DownloadSimple,
   House,
-  PersonSimple,
   Play,
   ShieldCheck,
   Sun,
@@ -18,9 +17,10 @@ import {
   WarningCircle,
   ChartBar,
   Ruler,
+  SignOut,
 } from "@phosphor-icons/react";
 import Collector from "@/pages/Collector";
-import AuthGate from "@/ui/AuthGate";
+import AuthGate, { useAccountActions } from "@/ui/AuthGate";
 import ExpandingTabs, { type ExpandingTabItem } from "@/components/ui/expanding-tabs";
 import { useSession, type Exercise, type Light, type Mode, type Side } from "@/ui/hooks/useSession";
 import type { MessageKey as CoreMessageKey } from "@/types";
@@ -108,27 +108,29 @@ function Header({
   navigation: NavigationValue;
   onNavigate: (value: string) => void;
 }) {
+  const { signOut } = useAccountActions();
   return (
     <header className="app-header">
       <div className="brand" aria-label={t(language, "appName")}>
-        <div className="brand-mark" aria-hidden="true"><PersonSimple size={25} weight="duotone" /></div>
-        <div>
-          <div className="brand-name">{t(language, "appName")}</div>
-          <div className="brand-subtitle">{t(language, "tagline")}</div>
-        </div>
+        <div className="brand-mark" aria-hidden="true"><img className="brand-logo" src="/neuroalign-mark.png" alt="" width="854" height="757" /></div>
+        <div className="brand-name">{t(language, "appName")}</div>
       </div>
-      <nav className="hidden md:block" aria-label={`${t(language, "appName")} navigation`}>
+      <nav className="hidden lg:block" aria-label={`${t(language, "appName")} navigation`}>
         <ExpandingTabs
           tabs={navigationItems(language)}
           activeTab={navigation}
           onTabChange={onNavigate}
           ariaLabel={`${t(language, "appName")} navigation`}
           className="desktop-nav"
+          alwaysShowLabels
         />
       </nav>
       <div className="header-actions">
-        <span className="pill"><span className="status-dot" /> {t(language, "trainingAid")}</span>
         <LanguageSwitch language={language} onChange={onLanguageChange} />
+        <button className="account-button" type="button" onClick={signOut} aria-label={t(language, "signOut")} title={t(language, "signOut")}>
+          <SignOut size={18} aria-hidden="true" />
+          <span>{t(language, "signOut")}</span>
+        </button>
       </div>
     </header>
   );
@@ -137,7 +139,7 @@ function Header({
 function MobileNavigation({ active, language, onNavigate }: { active: NavigationValue; language: Language; onNavigate: (value: string) => void }) {
   return (
     <nav className="mobile-nav" aria-label={`${t(language, "appName")} navigation`}>
-      <ExpandingTabs tabs={navigationItems(language)} activeTab={active} onTabChange={onNavigate} ariaLabel={`${t(language, "appName")} navigation`} />
+      <ExpandingTabs tabs={navigationItems(language)} activeTab={active} onTabChange={onNavigate} ariaLabel={`${t(language, "appName")} navigation`} alwaysShowLabels />
     </nav>
   );
 }
@@ -178,9 +180,40 @@ function SetupCard({
   return (
     <button className="choice-card" type="button" aria-pressed={pressed} onClick={onClick}>
       <span className="choice-icon" aria-hidden="true">{icon}</span>
-      <span className="min-w-0"><span className="choice-title">{title}</span><span className="choice-detail">{detail}</span></span>
+      <span className="min-w-0"><span className="choice-title">{title}</span>{detail && <span className="choice-detail">{detail}</span>}</span>
       {pressed && <CheckCircle className="ml-auto shrink-0 text-[#34e0c9]" size={22} weight="fill" aria-hidden="true" />}
     </button>
+  );
+}
+
+function PracticePreview({ exercise, side, language }: { exercise: Exercise; side: Side; language: Language }) {
+  const isLeft = side === "left";
+  const shoulderX = isLeft ? 112 : 248;
+  const raisedArm = isLeft
+    ? exercise === "front_raise" ? "M112 96 92 65 78 34" : "M112 96 70 96 30 96"
+    : exercise === "front_raise" ? "M248 96 268 65 282 34" : "M248 96 290 96 330 96";
+  const restingArm = isLeft ? "M248 96 286 132 310 158" : "M112 96 74 132 50 158";
+
+  return (
+    <aside className="practice-preview" aria-label={t(language, "practicePreview")}>
+      <div className="preview-topline"><span className="eyebrow">{t(language, "practicePreview")}</span><span className="preview-dot" /></div>
+      <svg className="preview-figure" viewBox="0 0 360 230" role="img" aria-label={`${exerciseName(exercise, language)} · ${t(language, side)} ${t(language, "armLabel")}`}>
+        <g fill="none" stroke="rgba(239,246,244,.32)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="180" cy="39" r="18" />
+          <path d="M180 58v128m-68-90 68-4 68 4m-68 90h-36m36 0h36" />
+          <path d={restingArm} />
+        </g>
+        <g fill="none" stroke="#46dcc9" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M180 58v128m-68-90 68-4 68 4m-68 90h-36m36 0h36" />
+          <path d={raisedArm} />
+        </g>
+        <circle cx={shoulderX} cy="96" r="5" fill="#a4f4e9" />
+      </svg>
+      <div className="preview-caption">
+        <strong>{exerciseName(exercise, language)}</strong>
+        <span>{t(language, side)} {t(language, "armLabel")}</span>
+      </div>
+    </aside>
   );
 }
 
@@ -189,13 +222,11 @@ function CameraView({
   light,
   cameraReady,
   language,
-  compact = false,
 }: {
   videoRef: Ref<HTMLVideoElement>;
   light: Light;
   cameraReady: boolean;
   language: Language;
-  compact?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -214,7 +245,7 @@ function CameraView({
     context.globalAlpha = 0.75;
     const bones: [number, number, number, number][] = [
       [320, 137, 320, 242], [320, 164, 240, 169], [320, 164, 400, 169],
-      [240, 169, 190, 244], [400, 169, 450, 244], [320, 242, 272, 343], [320, 242, 368, 343],
+      [240, 169, 190, 244], [400, 169, 450, 244], [278, 242, 362, 242],
     ];
     for (const [x1, y1, x2, y2] of bones) {
       context.beginPath();
@@ -238,14 +269,13 @@ function CameraView({
         <video ref={videoRef} className="camera-video" playsInline muted aria-label="Mirrored camera preview" />
       ) : (
         <div className="camera-placeholder" aria-hidden="true">
-          <PersonSimple size={compact ? 90 : 122} weight="thin" />
-          <span className="sr-only">Demo posture outline</span>
+          <span className="sr-only">Upper-body framing guide</span>
         </div>
       )}
       <canvas ref={canvasRef} className="skeleton-overlay" aria-hidden="true" />
       <div className="camera-hud">
         <span className="pill"><span className="status-dot" /> {t(language, cameraReady ? "cameraOn" : "demoView")}</span>
-        <span className="pill">{t(language, light === "red" ? "formCheck" : light === "yellow" ? "adjust" : "readyStatus")}</span>
+        <span className="pill">{t(language, cameraReady ? (light === "red" ? "formCheck" : light === "yellow" ? "adjust" : "readyStatus") : "cameraOff")}</span>
       </div>
     </div>
   );
@@ -269,11 +299,12 @@ function LeanChart({ values, label }: { values: number[]; label: string }) {
 
 function NeuroAlignExperience({ language, setLanguage }: { language: Language; setLanguage: (language: Language) => void }) {
   const [screen, setScreen] = useState<Screen>("home");
-  const [mode, setMode] = useState<Mode>("stroke");
+  const mode: Mode = "stroke";
   const [exercise, setExercise] = useState<Exercise>("front_raise");
   const [side, setSide] = useState<Side>("right");
   const [calibrationProgress, setCalibrationProgress] = useState(0);
   const [calibrationReady, setCalibrationReady] = useState(false);
+  const [creatingReport, setCreatingReport] = useState(false);
   const reducedMotion = useReducedMotion();
   const session = useSession({ mode, exercise, side, language });
   const copy = (key: UiMessageKey) => t(language, key);
@@ -334,8 +365,31 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
     setScreen("summary");
   }
 
-  function downloadPdf() {
-    window.print();
+  async function downloadPdf() {
+    if (!session.summary || creatingReport) return;
+    setCreatingReport(true);
+    try {
+      const { buildReport } = await import("@/report/pdf");
+      const blob = await buildReport(session.summary, {
+        modeName: modeName(session.summary.mode, "en"),
+        exerciseName: exerciseName(session.summary.exercise, "en"),
+        side,
+        leanHistory: session.leanHistory,
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `neuroalign-session-${new Date(session.summary.startedAt).toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      console.error("Unable to create the session report", error);
+      window.alert("The report could not be created. Please try again.");
+    } finally {
+      setCreatingReport(false);
+    }
   }
 
   return (
@@ -353,7 +407,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
               <section className="hero-grid" aria-labelledby="welcome-title">
                 <div className="hero-copy">
                   <div className="eyebrow">{copy("homeTag")}</div>
-                  <h1 className="hero-title" id="welcome-title">{language === "en" ? <>Every rep,<br /><em>done right.</em></> : copy("tagline")}</h1>
+                  <h1 className="hero-title" id="welcome-title">{language === "en" ? <>Practice your<br /><em>arm raise at home.</em></> : copy("homeTitle")}</h1>
                   <p className="hero-lede">{copy("homeLead")}</p>
                   <div className="button-row">
                     <button className="primary-button" type="button" onClick={beginSetup}>{copy("start")} <ArrowRight size={20} weight="bold" /></button>
@@ -362,36 +416,53 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                   <div className="safety-note mt-7"><WarningCircle size={21} className="mt-0.5 shrink-0 text-[#f1bc3b]" /><span><strong>{copy("safetyTitle")}</strong><br />{copy("safetyCopy")}</span></div>
                 </div>
                 <div className="hero-art" aria-hidden="true">
-                  <div className="orbit"><div className="hero-person"><PersonSimple size={86} weight="thin" /></div></div>
+                  <div className="hero-logo-wrap">
+                    <img className="hero-logo" src="/neuroalign-mark.png" alt="" width="854" height="757" fetchPriority="high" decoding="async" />
+                  </div>
                 </div>
+                  <div className="home-flow">
+                    <div className="home-flow-title">{copy("sessionFlow")}</div>
+                    {[
+                      { key: "flowExercise" as const, icon: <Barbell size={21} /> },
+                      { key: "flowCamera" as const, icon: <VideoCamera size={21} /> },
+                      { key: "flowFeedback" as const, icon: <CheckCircle size={21} /> },
+                    ].map((step, index) => (
+                      <div className="home-flow-step" key={step.key}>
+                        <span className="home-flow-number">0{index + 1}</span>
+                        <span className="home-flow-icon" aria-hidden="true">{step.icon}</span>
+                        <span>{copy(step.key)}</span>
+                      </div>
+                    ))}
+                  </div>
               </section>
             )}
 
             {screen === "setup" && (
               <section className="flex flex-1 flex-col" aria-labelledby="setup-title">
                 <StepProgress current={0} language={language} />
-                <ScreenHeading id="setup-title" eyebrow={copy("mode")} title={copy("setUp")} description={copy("setUpLead")} />
-                <div className="content-grid grid-cols-1 sm:grid-cols-3">
-                  <SetupCard pressed={mode === "stroke"} icon={<Armchair size={22} />} title={copy("stroke")} detail={copy("strokeDetail")} onClick={() => setMode("stroke")} />
-                  <SetupCard pressed={mode === "frozen"} icon={<PersonSimple size={22} />} title={copy("shoulder")} detail={copy("shoulderDetail")} onClick={() => setMode("frozen")} />
-                  <SetupCard pressed={mode === "gym"} icon={<Barbell size={22} />} title={copy("gym")} detail={copy("gymDetail")} onClick={() => setMode("gym")} />
-                </div>
-                <div className="section-gap grid gap-7 md:grid-cols-[1fr_1fr]">
-                  <div>
-                    <div className="eyebrow">{copy("exercise")}</div>
-                    <div className="content-grid grid-cols-1 sm:grid-cols-2">
-                      <SetupCard pressed={exercise === "front_raise"} icon={<ArrowRight className="-rotate-45" size={22} />} title={copy("frontRaise")} detail="" onClick={() => setExercise("front_raise")} />
-                      <SetupCard pressed={exercise === "side_raise"} icon={<ArrowRight size={22} />} title={copy("sideRaise")} detail="" onClick={() => setExercise("side_raise")} />
+                <ScreenHeading id="setup-title" eyebrow={copy("stroke")} title={copy("setUp")} description={copy("setUpLead")} />
+                <div className="setup-layout">
+                  <div className="setup-options">
+                    <div className="practice-context">
+                      <span className="choice-icon" aria-hidden="true"><Armchair size={22} /></span>
+                      <div><strong>{copy("strokeDetail")}</strong><p>{copy("practiceContext")}</p></div>
+                    </div>
+                    <div>
+                      <div className="eyebrow">{copy("exercise")}</div>
+                      <div className="content-grid grid-cols-1 sm:grid-cols-2">
+                        <SetupCard pressed={exercise === "front_raise"} icon={<ArrowRight className="-rotate-45" size={22} />} title={copy("frontRaise")} detail="" onClick={() => setExercise("front_raise")} />
+                        <SetupCard pressed={exercise === "side_raise"} icon={<ArrowRight size={22} />} title={copy("sideRaise")} detail="" onClick={() => setExercise("side_raise")} />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="eyebrow">{copy("weakArm")}</div>
+                      <div className="button-row">
+                        <button className={side === "left" ? "primary-button" : "secondary-button"} aria-pressed={side === "left"} type="button" onClick={() => setSide("left")}>{copy("left")}</button>
+                        <button className={side === "right" ? "primary-button" : "secondary-button"} aria-pressed={side === "right"} type="button" onClick={() => setSide("right")}>{copy("right")}</button>
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <div className="eyebrow">{copy("weakArm")}</div>
-                    <div className="button-row">
-                      <button className={side === "left" ? "primary-button" : "secondary-button"} aria-pressed={side === "left"} type="button" onClick={() => setSide("left")}>{copy("left")}</button>
-                      <button className={side === "right" ? "primary-button" : "secondary-button"} aria-pressed={side === "right"} type="button" onClick={() => setSide("right")}>{copy("right")}</button>
-                    </div>
-                    <div className="mt-5"><div className="eyebrow">{copy("voice")}</div><LanguageSwitch language={language} onChange={setLanguage} /></div>
-                  </div>
+                  <PracticePreview exercise={exercise} side={side} language={language} />
                 </div>
                 <div className="step-footer"><button className="quiet-button" type="button" onClick={() => setScreen("home")}><ArrowLeft size={18} /> {copy("navHome")}</button><div className="button-row"><button className="primary-button" type="button" onClick={() => setScreen("placement")}>{copy("continue")} <ArrowRight size={19} weight="bold" /></button></div></div>
               </section>
@@ -408,7 +479,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                     <div className="surface flex items-start gap-4 p-5"><span className="choice-icon"><Sun size={23} /></span><div><strong>{copy("lighting")}</strong><p className="choice-detail">{copy("lightingDetail")}</p></div></div>
                   </div>
                   <div>
-                    <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} compact />
+                    <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} />
                     <p className="permission-notice mt-3"><ShieldCheck size={19} className="shrink-0 text-[#34e0c9]" />{copy("cameraPermission")}</p>
                     {session.cameraStatus === "denied" || session.cameraStatus === "missing" || session.cameraStatus === "error" ? (
                       <div role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-[#f06d73]/25 bg-[#f06d73]/[.07] p-4 text-sm text-[#ffc4c4]"><WarningCircle size={20} className="mt-0.5 shrink-0" />{copy(session.cameraError)}</div>
@@ -419,11 +490,11 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                   <button className="quiet-button" type="button" onClick={() => { session.stopCamera(); setScreen("setup"); }}><ArrowLeft size={18} /> {copy("setup")}</button>
                   <div className="button-row">
                     {session.cameraStatus === "idle" || session.cameraStatus === "denied" || session.cameraStatus === "missing" || session.cameraStatus === "error" ? (
-                      <button className="secondary-button" type="button" onClick={() => void session.startCamera()}>
+                      <button className="primary-button" type="button" onClick={() => void session.startCamera()}>
                         <VideoCamera size={19} /> {copy("enableCamera")}
                       </button>
                     ) : null}
-                    <button className="primary-button" type="button" onClick={() => setScreen("calibration")} disabled={session.cameraStatus === "requesting"}>
+                    <button className={session.cameraStatus === "ready" ? "primary-button" : "secondary-button"} type="button" onClick={() => setScreen("calibration")} disabled={session.cameraStatus === "requesting"}>
                       {session.cameraStatus === "ready" ? copy("continue") : copy("demoMode")} <ArrowRight size={19} weight="bold" />
                     </button>
                   </div>
@@ -449,7 +520,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                         <div><div className="tabular text-5xl font-extrabold tracking-[-.06em]">{calibrationReady ? <Check size={46} className="mx-auto text-[#34e0c9]" weight="bold" /> : (3 - Math.floor((calibrationProgress / 100) * 3))}</div><div className="mt-2 text-sm font-bold text-[#a3a3ab]">{calibrationReady ? copy("cameraReady") : `${Math.ceil((100 - calibrationProgress) * 0.03)}s`}</div></div>
                       </div>
                     </div>
-                    <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} compact />
+                    <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} />
                   </div>
                 </div>
                 <div className="step-footer"><button className="quiet-button" type="button" onClick={() => setScreen("placement")}><ArrowLeft size={18} /> {copy("placementStep")}</button><div className="button-row"><button className="primary-button" type="button" disabled={!calibrationReady} onClick={() => { session.startSession(); setScreen("exercise"); }}>{copy("beginSession")} <Play size={18} weight="fill" /></button></div></div>
@@ -470,7 +541,6 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                         {session.light === "green" ? <CheckCircle size={23} weight="fill" className="text-[#31c48d]" /> : <WarningCircle size={23} weight="fill" className={session.light === "red" ? "text-[#f06d73]" : "text-[#f1bc3b]"} />}
                       </span>
                       <div><div className="font-extrabold">{copy(feedbackCopyKey[session.message])}</div><div className="mt-1 text-xs text-[#a3a3ab]">{copy("ruleCheck")} · {session.light.toUpperCase()}</div></div>
-                      <span className="ml-auto pill">{copy("mlCheck")} · —</span>
                     </div>
                   </div>
                   <aside className="training-sidebar" aria-label="Session feedback">
@@ -484,11 +554,6 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                         <circle cx="36" cy="36" r="28" fill="none" stroke="#34e0c9" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${(session.armAngle / 90) * 176} 176`} />
                       </svg>
                       <div><div className="metric-label">{copy("armAngle")}</div><div className="metric-value">{session.armAngle}°</div></div>
-                    </div>
-                    <div className="surface p-5">
-                      <div className="mb-3 flex items-center justify-between"><strong>{copy("ruleCheck")}</strong><span className="pill"><span className="status-dot" /> {copy("active")}</span></div>
-                      <p className="m-0 text-sm leading-relaxed text-[#a3a3ab]">{copy(feedbackCopyKey[session.message])}</p>
-                      <div className="mt-4 border-t border-white/[.07] pt-4"><div className="mb-2 text-xs font-extrabold tracking-wider text-[#74747d]">{copy("mlCheck")}</div><span className="pill">{copy("comingSoon")}</span></div>
                     </div>
                     <button className="secondary-button w-full" type="button" onClick={finishSession}>{copy("endSession")} <ArrowRight className="rotate-90" size={18} /></button>
                   </aside>
@@ -507,7 +572,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                 </div>
                 <div className="section-gap"><LeanChart values={session.leanHistory} label={copy("lean")} /></div>
                 <div className="safety-note mt-5"><ShieldCheck size={20} className="mt-0.5 shrink-0 text-[#34e0c9]" /><span>{copy("trainingAid")}. {copy("noSavedVideo")}</span></div>
-                <div className="step-footer print:hidden"><span className="quiet text-sm">{new Date(session.summary.startedAt).toLocaleString(language === "ta" ? "ta-IN" : "en-IN")}</span><div className="button-row"><button className="secondary-button" type="button" onClick={downloadPdf}><DownloadSimple size={19} /> {copy("downloadReport")}</button><button className="primary-button" type="button" onClick={() => { session.resetSession(); setScreen("setup"); }}>{copy("newSession")} <ArrowRight size={19} /></button></div></div>
+                <div className="step-footer print:hidden"><span className="quiet text-sm">{new Date(session.summary.startedAt).toLocaleString(language === "ta" ? "ta-IN" : "en-IN")}</span><div className="button-row"><button className="secondary-button" type="button" onClick={() => void downloadPdf()} disabled={creatingReport}><DownloadSimple size={19} /> {creatingReport ? (language === "ta" ? "தயாராகிறது…" : "Preparing…") : copy("downloadReport")}</button><button className="primary-button" type="button" onClick={() => { session.resetSession(); setScreen("setup"); }}>{copy("newSession")} <ArrowRight size={19} /></button></div></div>
               </section>
             )}
 
@@ -529,11 +594,10 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                     ))}
                   </div>
                 ) : (
-                  <div className="surface flex flex-1 flex-col items-center justify-center px-7 py-16 text-center">
-                    <div className="choice-icon mb-5 size-14"><ClockCounterClockwise size={25} /></div>
-                    <h2 className="m-0 text-xl font-extrabold">{copy("noHistory")}</h2>
-                    <p className="screen-description mt-2">{copy("noSavedVideo")}</p>
-                    <button className="primary-button mt-6" type="button" onClick={() => setScreen("setup")}>{copy("start")} <ArrowRight size={19} /></button>
+                  <div className="surface history-empty">
+                    <div className="choice-icon size-12"><ClockCounterClockwise size={23} /></div>
+                    <div className="history-empty-copy"><h2>{copy("noHistory")}</h2><p>{copy("historyLead")}</p></div>
+                    <button className="primary-button" type="button" onClick={() => setScreen("setup")}>{copy("start")} <ArrowRight size={19} /></button>
                   </div>
                 )}
               </section>
