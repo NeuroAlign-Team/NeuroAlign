@@ -274,7 +274,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
         </div>
         <aside className="auth-story" aria-label={t(language, "authArtTitle")}>
           <span className="auth-story-label">{t(language, "trainingAid")}</span>
-          <div className="auth-story-art" aria-hidden="true"><img src="/neuroalign-mark.png" alt="" width="854" height="757" /></div>
+          <div className="auth-story-art" aria-hidden="true"><img src="/neuroalign-mark-ivory.png" alt="" width="854" height="757" /></div>
           <div className="auth-story-copy">
             <h2>{t(language, "authArtTitle")}</h2>
             <p>{t(language, "authArtCopy")}</p>
