@@ -100,12 +100,12 @@ export default function ExpandingTabs({
             whileHover={reducedMotion || isActive ? undefined : { scale: 1.045 }}
             whileTap={reducedMotion ? undefined : { scale: 0.96 }}
             transition={spring}
-            className={`relative flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-full px-3 outline-none focus-visible:ring-2 focus-visible:ring-[#34e0c9] focus-visible:ring-offset-2 focus-visible:ring-offset-[#111113] ${
+            className={`relative flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-full px-3 outline-none focus-visible:ring-2 focus-visible:ring-[#e4e1d0] focus-visible:ring-offset-2 focus-visible:ring-offset-[#203850] ${
               isActive
-                ? "bg-[#29292c] text-[#f3f3f4] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                ? "bg-[#38536d] text-[#e4e1d0] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
                 : alwaysShowLabels
-                  ? "bg-transparent text-[#a3a3ab] hover:bg-white/[.05] hover:text-[#f3f3f4]"
-                  : "w-11 bg-[#202023] text-[#f3f3f4] shadow-[0_3px_9px_rgba(0,0,0,0.25),inset_0_1px_0_rgba(255,255,255,0.035),inset_0_2px_0_rgba(255,255,255,0.15)]"
+                  ? "bg-transparent text-[#bac4cc] hover:bg-white/[.05] hover:text-[#e4e1d0]"
+                  : "w-11 bg-[#324e68] text-[#e4e1d0] shadow-[0_3px_9px_rgba(0,0,0,0.25),inset_0_1px_0_rgba(255,255,255,0.035),inset_0_2px_0_rgba(255,255,255,0.15)]"
             }`}
           >
             <motion.span

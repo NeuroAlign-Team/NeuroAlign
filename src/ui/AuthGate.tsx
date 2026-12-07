@@ -158,7 +158,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
   }
 
   if (!ready) {
-    return <main className="grid min-h-screen place-items-center bg-[#0b0d0e] p-6 text-[#f4f7f6]">{t(language, "loadingAccount")}</main>;
+    return <main className="grid min-h-screen place-items-center bg-[#172e43] p-6 text-[#e4e1d0]">{t(language, "loadingAccount")}</main>;
   }
 
   if (!supabaseConfigured || !supabase) {
@@ -167,7 +167,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
         <section className="auth-standalone" aria-labelledby="auth-title">
           <div className="auth-brand mb-8"><span className="auth-brand-mark"><img src="/neuroalign-mark.png" alt="" /></span><span>NeuroAlign</span></div>
           <h1 className="m-0 max-w-full break-words text-2xl font-extrabold leading-tight" id="auth-title">{t(language, "serviceNotReady")}</h1>
-          <p className="mb-0 mt-3 leading-relaxed text-[#a3a3ab]">Add the Supabase project URL and public key to the local environment file, then restart the website.</p>
+          <p className="mb-0 mt-3 leading-relaxed text-[#bac4cc]">Add the Supabase project URL and public key to the local environment file, then restart the website.</p>
         </section>
       </main>
     );
