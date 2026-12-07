@@ -8,11 +8,11 @@ interface ReportOptions {
   leanHistory: number[];
 }
 
-const ink: [number, number, number] = [27, 34, 40];
-const muted: [number, number, number] = [99, 111, 120];
-const teal: [number, number, number] = [20, 177, 157];
-const pale: [number, number, number] = [235, 248, 246];
-const border: [number, number, number] = [222, 229, 232];
+const ink: [number, number, number] = [11, 23, 38];
+const muted: [number, number, number] = [103, 119, 132];
+const teal: [number, number, number] = [32, 56, 80];
+const pale: [number, number, number] = [255, 253, 244];
+const border: [number, number, number] = [218, 222, 226];
 
 async function logoDataUrl(): Promise<string | undefined> {
   try {
@@ -70,7 +70,7 @@ export async function buildReport(summary: SessionSummary, options: ReportOption
     doc.setFillColor(...teal);
     doc.rect(0, 0, 3, 48, "F");
     if (logo) {
-      doc.setFillColor(255, 255, 255);
+      doc.setFillColor(255, 254, 242);
       doc.roundedRect(15, 11, 21, 21, 4, 4, "F");
       doc.addImage(logo, "PNG", 17, 13, 17, 17, undefined, "FAST");
     }
@@ -80,17 +80,17 @@ export async function buildReport(summary: SessionSummary, options: ReportOption
     doc.text("NeuroAlign", logo ? 42 : 16, 20);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
-    doc.setTextColor(196, 211, 213);
+    doc.setTextColor(255, 254, 242);
     doc.text("PRACTICE SESSION REPORT", logo ? 42 : 16, 27);
-    doc.setFillColor(28, 72, 68);
+    doc.setFillColor(66, 86, 102);
     doc.roundedRect(155, 13, 39, 10, 5, 5, "F");
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7.5);
-    doc.setTextColor(150, 244, 224);
+    doc.setTextColor(255, 253, 244);
     doc.text("DEMO SESSION", 174.5, 19.5, { align: "center" });
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
-    doc.setTextColor(224, 234, 236);
+    doc.setTextColor(255, 254, 242);
     doc.text(`${options.modeName}  ·  ${options.exerciseName}`, 16, 39);
     doc.text(`${side}  ·  ${date}`, 194, 39, { align: "right" });
   };

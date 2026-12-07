@@ -68,13 +68,13 @@ function StepProgress({ current, language }: { current: number; language: Langua
         <li key={label} className="flex min-w-0 flex-1 items-center gap-2">
           <span
             className={`grid size-8 shrink-0 place-items-center rounded-full border text-sm font-extrabold ${
-              index <= current ? "border-[#34e0c9]/50 bg-[#34e0c9]/15 text-[#a4f4e9]" : "border-white/10 bg-white/[.025] text-[#74747d]"
+              index <= current ? "border-[#FFFEF2]/50 bg-[#FFFEF2]/15 text-[#FFFDF4]" : "border-white/10 bg-white/[.025] text-[#91a3b2]"
             }`}
             aria-current={index === current ? "step" : undefined}
           >
             {index < current ? <Check size={16} weight="bold" /> : index + 1}
           </span>
-          <span className={`hidden truncate text-xs font-bold sm:block ${index <= current ? "text-[#c8d5d3]" : "text-[#74747d]"}`}>
+          <span className={`hidden truncate text-xs font-bold sm:block ${index <= current ? "text-[#d4d6cf]" : "text-[#91a3b2]"}`}>
             {t(language, label)}
           </span>
           {index < labels.length - 1 && <span className="h-px min-w-3 flex-1 bg-white/10" />}
@@ -181,33 +181,56 @@ function SetupCard({
     <button className="choice-card" type="button" aria-pressed={pressed} onClick={onClick}>
       <span className="choice-icon" aria-hidden="true">{icon}</span>
       <span className="min-w-0"><span className="choice-title">{title}</span>{detail && <span className="choice-detail">{detail}</span>}</span>
-      {pressed && <CheckCircle className="ml-auto shrink-0 text-[#34e0c9]" size={22} weight="fill" aria-hidden="true" />}
+      {pressed && <CheckCircle className="ml-auto shrink-0 text-[#FFFEF2]" size={22} weight="fill" aria-hidden="true" />}
     </button>
   );
 }
 
 function PracticePreview({ exercise, side, language }: { exercise: Exercise; side: Side; language: Language }) {
   const isLeft = side === "left";
-  const shoulderX = isLeft ? 112 : 248;
-  const raisedArm = isLeft
-    ? exercise === "front_raise" ? "M112 96 92 65 78 34" : "M112 96 70 96 30 96"
-    : exercise === "front_raise" ? "M248 96 268 65 282 34" : "M248 96 290 96 330 96";
-  const restingArm = isLeft ? "M248 96 286 132 310 158" : "M112 96 74 132 50 158";
+  const raisedArm = exercise === "front_raise"
+    ? "M207 91 C224 88 239 80 250 66 C260 53 266 37 273 21"
+    : "M207 91 C226 89 246 85 267 80 L295 80";
 
   return (
     <aside className="practice-preview" aria-label={t(language, "practicePreview")}>
       <div className="preview-topline"><span className="eyebrow">{t(language, "practicePreview")}</span><span className="preview-dot" /></div>
-      <svg className="preview-figure" viewBox="0 0 360 230" role="img" aria-label={`${exerciseName(exercise, language)} · ${t(language, side)} ${t(language, "armLabel")}`}>
-        <g fill="none" stroke="rgba(239,246,244,.32)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="180" cy="39" r="18" />
-          <path d="M180 58v128m-68-90 68-4 68 4m-68 90h-36m36 0h36" />
-          <path d={restingArm} />
+      <svg className="preview-figure" viewBox="0 0 360 250" role="img" aria-label={`${exerciseName(exercise, language)} · ${t(language, side)} ${t(language, "armLabel")}`}>
+        <defs>
+          <linearGradient id="skin" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#f1c8a8" /><stop offset=".52" stopColor="#d7a17e" /><stop offset="1" stopColor="#a97055" /></linearGradient>
+          <linearGradient id="shirt" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#fffef2" /><stop offset=".55" stopColor="#e7e8df" /><stop offset="1" stopColor="#c8d0d0" /></linearGradient>
+          <linearGradient id="trousers" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#304a63" /><stop offset="1" stopColor="#172d43" /></linearGradient>
+          <linearGradient id="chair" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#8495a0" /><stop offset="1" stopColor="#526777" /></linearGradient>
+          <filter id="figure-shadow" x="-30%" y="-20%" width="160%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="3" floodColor="#020914" floodOpacity=".32" /></filter>
+        </defs>
+        <g transform={isLeft ? "translate(360 0) scale(-1 1)" : undefined}>
+          <g fill="none" stroke="url(#chair)" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round"><path d="M118 122v55h124v-55M128 177v34m104-34v34m-104-11h104" /><path d="M132 166h96" strokeWidth="3" opacity=".65" /></g>
+          <g filter="url(#figure-shadow)">
+            <path d="M148 168 Q180 181 212 168 L216 207 Q200 216 180 216 Q159 216 144 207Z" fill="url(#trousers)" />
+            <path d="M149 205 Q161 210 175 207 L173 220 Q157 226 142 221Z" fill="url(#shirt)" />
+            <path d="M185 207 Q200 210 211 205 L220 221 Q203 227 186 221Z" fill="url(#shirt)" />
+            <path d="M154 213h19m18 0h17" stroke="#aab3b0" strokeWidth="1.5" opacity=".8" />
+
+            <path d="M158 41 C157 25 165 13 180 13 C195 13 203 25 201 42 L199 55 C197 68 189 75 180 75 C170 75 162 68 160 55Z" fill="url(#skin)" />
+            <path d="M158 42 C155 27 161 11 175 8 C188 4 201 13 203 29 L202 43 Q195 37 192 26 C183 36 171 41 158 42Z" fill="#102237" />
+            <path d="M159 37 Q155 42 160 48m40-11q5 5 0 11" fill="none" stroke="#b77f62" strokeWidth="2" />
+            <path d="M172 48q3 2 5 0m8 0q3 2 5 0" fill="none" stroke="#26374a" strokeWidth="2.2" strokeLinecap="round" />
+            <path d="m181 49-2 7 4 1" fill="none" stroke="#b77f62" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M176 62q5 3 10 0" fill="none" stroke="#8a5548" strokeWidth="1.8" strokeLinecap="round" />
+            <path d="M171 69h18v15h-18z" fill="url(#skin)" />
+            <path d="M153 81 Q166 72 180 75 Q195 72 207 81 L222 139 Q180 153 138 139Z" fill="url(#shirt)" stroke="#fffef2" strokeWidth="1.4" />
+            <path d="m170 77 10 11 11-11" fill="none" stroke="#9da9a7" strokeWidth="2" />
+            <path d="M180 89v47m-22-51 22 4 23-4" fill="none" stroke="#c5cbc5" strokeWidth="1.3" opacity=".8" />
+            <path d="M156 83 C145 86 139 95 140 108 L145 143" fill="none" stroke="url(#skin)" strokeWidth="17" strokeLinecap="round" />
+            <path d="M156 83 C145 86 139 95 140 108 L145 143" fill="none" stroke="#f0c4a3" strokeWidth="4" strokeLinecap="round" opacity=".7" />
+            <path d={raisedArm} fill="none" stroke="#9b674f" strokeWidth="20" strokeLinecap="round" strokeLinejoin="round" />
+            <path d={raisedArm} fill="none" stroke="url(#skin)" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" />
+            <path d={raisedArm} fill="none" stroke="#f0c4a3" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" opacity=".62" />
+            <path d="M269 25 Q272 15 276 10" fill="none" stroke="url(#skin)" strokeWidth="12" strokeLinecap="round" />
+            <path d="M202 92q-5 7-4 16m-50 24q4 2 8 0" fill="none" stroke="#a97055" strokeWidth="1.5" opacity=".8" />
+            <circle cx="207" cy="91" r="4" fill="#FFFDF4" />
+          </g>
         </g>
-        <g fill="none" stroke="#46dcc9" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M180 58v128m-68-90 68-4 68 4m-68 90h-36m36 0h36" />
-          <path d={raisedArm} />
-        </g>
-        <circle cx={shoulderX} cy="96" r="5" fill="#a4f4e9" />
       </svg>
       <div className="preview-caption">
         <strong>{exerciseName(exercise, language)}</strong>
@@ -237,8 +260,8 @@ function CameraView({
     canvas.width = 640;
     canvas.height = 400;
     context.clearRect(0, 0, canvas.width, canvas.height);
-    context.strokeStyle = "#70edda";
-    context.fillStyle = "#70edda";
+    context.strokeStyle = "#FFFEF2";
+    context.fillStyle = "#FFFEF2";
     context.lineWidth = 4;
     context.lineCap = "round";
     context.lineJoin = "round";
@@ -291,7 +314,7 @@ function LeanChart({ values, label }: { values: number[]; label: string }) {
       <div className="mb-2 flex items-center justify-between"><strong>{label}</strong><span className="pill">°</span></div>
       <svg viewBox="0 0 600 170" role="img" aria-label={label} className="h-36 w-full overflow-visible">
         {[42, 78, 114, 150].map((y) => <line key={y} x1="0" x2="600" y1={y} y2={y} stroke="rgba(255,255,255,.07)" strokeDasharray="4 7" />)}
-        <polyline points={points} fill="none" stroke="#34e0c9" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+        <polyline points={points} fill="none" stroke="#FFFEF2" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </div>
   );
@@ -480,9 +503,9 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                   </div>
                   <div>
                     <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} />
-                    <p className="permission-notice mt-3"><ShieldCheck size={19} className="shrink-0 text-[#34e0c9]" />{copy("cameraPermission")}</p>
+                    <p className="permission-notice mt-3"><ShieldCheck size={19} className="shrink-0 text-[#FFFEF2]" />{copy("cameraPermission")}</p>
                     {session.cameraStatus === "denied" || session.cameraStatus === "missing" || session.cameraStatus === "error" ? (
-                      <div role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-[#f06d73]/25 bg-[#f06d73]/[.07] p-4 text-sm text-[#ffc4c4]"><WarningCircle size={20} className="mt-0.5 shrink-0" />{copy(session.cameraError)}</div>
+                      <div role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-[#e5908d]/25 bg-[#e5908d]/[.07] p-4 text-sm text-[#f2d2ce]"><WarningCircle size={20} className="mt-0.5 shrink-0" />{copy(session.cameraError)}</div>
                     ) : null}
                   </div>
                 </div>
@@ -511,13 +534,13 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                     <h1 className="screen-heading" id="calibration-title">{calibrationReady ? copy("calibrationReady") : copy("holdStill")}</h1>
                     <p className="screen-description">{copy("calibrationLead")}</p>
                     <div className="mt-7 flex items-center gap-3">
-                      <span className="pill"><span className={`status-dot ${session.cameraStatus !== "ready" ? "!bg-[#f1bc3b] !text-[#f1bc3b]" : ""}`} />{session.cameraStatus === "ready" ? copy("cameraReady") : copy("demoSession")}</span>
+                      <span className="pill"><span className={`status-dot ${session.cameraStatus !== "ready" ? "!bg-[#e3b969] !text-[#e3b969]" : ""}`} />{session.cameraStatus === "ready" ? copy("cameraReady") : copy("demoSession")}</span>
                     </div>
                   </div>
                   <div className="surface flex flex-col items-center justify-center gap-7 p-7 sm:p-10">
                     <div className="relative grid size-56 place-items-center rounded-full" style={{ background: `conic-gradient(var(--teal) ${calibrationProgress * 3.6}deg, rgba(255,255,255,.08) 0deg)` }}>
-                      <div className="grid size-[calc(100%-12px)] place-items-center rounded-full bg-[#151517] text-center shadow-[inset_0_3px_14px_rgba(0,0,0,.55)]">
-                        <div><div className="tabular text-5xl font-extrabold tracking-[-.06em]">{calibrationReady ? <Check size={46} className="mx-auto text-[#34e0c9]" weight="bold" /> : (3 - Math.floor((calibrationProgress / 100) * 3))}</div><div className="mt-2 text-sm font-bold text-[#a3a3ab]">{calibrationReady ? copy("cameraReady") : `${Math.ceil((100 - calibrationProgress) * 0.03)}s`}</div></div>
+                      <div className="grid size-[calc(100%-12px)] place-items-center rounded-full bg-[#0B1726] text-center shadow-[inset_0_3px_14px_rgba(7,20,34,.55)]">
+                        <div><div className="tabular text-5xl font-extrabold tracking-[-.06em]">{calibrationReady ? <Check size={46} className="mx-auto text-[#FFFEF2]" weight="bold" /> : (3 - Math.floor((calibrationProgress / 100) * 3))}</div><div className="mt-2 text-sm font-bold text-[#bac4cc]">{calibrationReady ? copy("cameraReady") : `${Math.ceil((100 - calibrationProgress) * 0.03)}s`}</div></div>
                       </div>
                     </div>
                     <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} />
@@ -538,20 +561,20 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                     <CameraView videoRef={session.attachVideo} light={session.light} cameraReady={session.cameraStatus === "ready"} language={language} />
                     <div className="feedback-banner mt-4" data-light={session.light} role="status" aria-live="polite">
                       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white/[.06]">
-                        {session.light === "green" ? <CheckCircle size={23} weight="fill" className="text-[#31c48d]" /> : <WarningCircle size={23} weight="fill" className={session.light === "red" ? "text-[#f06d73]" : "text-[#f1bc3b]"} />}
+                        {session.light === "green" ? <CheckCircle size={23} weight="fill" className="text-[#79ba94]" /> : <WarningCircle size={23} weight="fill" className={session.light === "red" ? "text-[#e5908d]" : "text-[#e3b969]"} />}
                       </span>
-                      <div><div className="font-extrabold">{copy(feedbackCopyKey[session.message])}</div><div className="mt-1 text-xs text-[#a3a3ab]">{copy("ruleCheck")} · {session.light.toUpperCase()}</div></div>
+                      <div><div className="font-extrabold">{copy(feedbackCopyKey[session.message])}</div><div className="mt-1 text-xs text-[#bac4cc]">{copy("ruleCheck")} · {session.light.toUpperCase()}</div></div>
                     </div>
                   </div>
                   <aside className="training-sidebar" aria-label="Session feedback">
                     <div className="metric-grid">
-                      <div className="metric-card"><div className="metric-label">{copy("trueReps")}</div><div className="metric-value text-[#31c48d]">{session.trueReps}</div></div>
-                      <div className="metric-card"><div className="metric-label">{copy("blockedReps")}</div><div className="metric-value text-[#f06d73]">{session.blockedReps}</div></div>
+                      <div className="metric-card"><div className="metric-label">{copy("trueReps")}</div><div className="metric-value text-[#79ba94]">{session.trueReps}</div></div>
+                      <div className="metric-card"><div className="metric-label">{copy("blockedReps")}</div><div className="metric-value text-[#e5908d]">{session.blockedReps}</div></div>
                     </div>
                     <div className="surface flex items-center gap-4 p-5">
                       <svg className="-rotate-90" width="82" height="82" viewBox="0 0 72 72" role="img" aria-label={`${copy("armAngle")}: ${session.armAngle} degrees`}>
                         <circle cx="36" cy="36" r="28" fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="7" />
-                        <circle cx="36" cy="36" r="28" fill="none" stroke="#34e0c9" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${(session.armAngle / 90) * 176} 176`} />
+                        <circle cx="36" cy="36" r="28" fill="none" stroke="#FFFEF2" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${(session.armAngle / 90) * 176} 176`} />
                       </svg>
                       <div><div className="metric-label">{copy("armAngle")}</div><div className="metric-value">{session.armAngle}°</div></div>
                     </div>
@@ -565,13 +588,13 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
               <section className="flex flex-1 flex-col" aria-labelledby="summary-title">
                 <ScreenHeading id="summary-title" eyebrow={`${modeName(mode, language)} · ${exerciseName(exercise, language)}`} title={copy("summaryTitle")} description={copy("summaryLead")} />
                 <div className="summary-grid">
-                  <div className="surface summary-card"><div className="metric-label">{copy("trueReps")}</div><div className="metric-value text-[#31c48d]">{session.summary.trueReps}</div></div>
-                  <div className="surface summary-card"><div className="metric-label">{copy("blockedReps")}</div><div className="metric-value text-[#f06d73]">{session.summary.blockedReps}</div></div>
-                  <div className="surface summary-card"><div className="metric-label">{copy("formScore")}</div><div className="metric-value">{session.summary.formScore}<span className="text-xl text-[#a3a3ab]">%</span></div></div>
+                  <div className="surface summary-card"><div className="metric-label">{copy("trueReps")}</div><div className="metric-value text-[#79ba94]">{session.summary.trueReps}</div></div>
+                  <div className="surface summary-card"><div className="metric-label">{copy("blockedReps")}</div><div className="metric-value text-[#e5908d]">{session.summary.blockedReps}</div></div>
+                  <div className="surface summary-card"><div className="metric-label">{copy("formScore")}</div><div className="metric-value">{session.summary.formScore}<span className="text-xl text-[#bac4cc]">%</span></div></div>
                   <div className="surface summary-card"><div className="metric-label">{copy("bestAngle")}</div><div className="metric-value">{session.summary.maxPainFreeAngle}°</div></div>
                 </div>
                 <div className="section-gap"><LeanChart values={session.leanHistory} label={copy("lean")} /></div>
-                <div className="safety-note mt-5"><ShieldCheck size={20} className="mt-0.5 shrink-0 text-[#34e0c9]" /><span>{copy("trainingAid")}. {copy("noSavedVideo")}</span></div>
+                <div className="safety-note mt-5"><ShieldCheck size={20} className="mt-0.5 shrink-0 text-[#FFFEF2]" /><span>{copy("trainingAid")}. {copy("noSavedVideo")}</span></div>
                 <div className="step-footer print:hidden"><span className="quiet text-sm">{new Date(session.summary.startedAt).toLocaleString(language === "ta" ? "ta-IN" : "en-IN")}</span><div className="button-row"><button className="secondary-button" type="button" onClick={() => void downloadPdf()} disabled={creatingReport}><DownloadSimple size={19} /> {creatingReport ? (language === "ta" ? "தயாராகிறது…" : "Preparing…") : copy("downloadReport")}</button><button className="primary-button" type="button" onClick={() => { session.resetSession(); setScreen("setup"); }}>{copy("newSession")} <ArrowRight size={19} /></button></div></div>
               </section>
             )}
@@ -585,11 +608,11 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                 <ScreenHeading id="history-title" eyebrow={copy("navHistory")} title={copy("historyTitle")} description={copy("historyLead")} />
                 {session.history.length ? (
                   <div className="surface overflow-hidden">
-                    <div className="history-row text-xs font-extrabold uppercase tracking-wider text-[#74747d]"><span>{copy("date")}</span><span>{copy("trueReps")}</span><span>{copy("blockedReps")}</span><span>{copy("formScore")}</span></div>
+                    <div className="history-row text-xs font-extrabold uppercase tracking-wider text-[#91a3b2]"><span>{copy("date")}</span><span>{copy("trueReps")}</span><span>{copy("blockedReps")}</span><span>{copy("formScore")}</span></div>
                     {session.history.map((item) => (
                       <div key={item.id} className="history-row">
-                        <div className="min-w-0"><div className="font-bold">{new Date(item.startedAt).toLocaleDateString(language === "ta" ? "ta-IN" : "en-IN")}</div><div className="mt-1 truncate text-xs text-[#a3a3ab]">{modeName(item.mode, language)} · {exerciseName(item.exercise, language)}</div></div>
-                        <strong className="text-[#31c48d]">{item.trueReps}</strong><strong className="text-[#f06d73]">{item.blockedReps}</strong><strong>{item.formScore}%</strong>
+                        <div className="min-w-0"><div className="font-bold">{new Date(item.startedAt).toLocaleDateString(language === "ta" ? "ta-IN" : "en-IN")}</div><div className="mt-1 truncate text-xs text-[#bac4cc]">{modeName(item.mode, language)} · {exerciseName(item.exercise, language)}</div></div>
+                        <strong className="text-[#79ba94]">{item.trueReps}</strong><strong className="text-[#e5908d]">{item.blockedReps}</strong><strong>{item.formScore}%</strong>
                       </div>
                     ))}
                   </div>
