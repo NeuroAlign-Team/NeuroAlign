@@ -26,6 +26,7 @@ export type ExpandingTabsProps = {
   onTabChange?: (value: string) => void;
   ariaLabel?: string;
   className?: string;
+  alwaysShowLabels?: boolean;
 };
 
 const SPRING = {
@@ -48,6 +49,7 @@ export default function ExpandingTabs({
   onTabChange,
   ariaLabel = "Mail navigation",
   className = "",
+  alwaysShowLabels = false,
 }: ExpandingTabsProps) {
   const [localTab, setLocalTab] = useState(tabs[0]?.value ?? tabs[0]?.label ?? "");
   const generatedId = useId().replaceAll(":", "");
@@ -98,10 +100,12 @@ export default function ExpandingTabs({
             whileHover={reducedMotion || isActive ? undefined : { scale: 1.045 }}
             whileTap={reducedMotion ? undefined : { scale: 0.96 }}
             transition={spring}
-            className={`relative flex h-10 shrink-0 cursor-pointer items-center justify-start overflow-hidden rounded-full pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[#34e0c9] focus-visible:ring-offset-2 focus-visible:ring-offset-[#111113] ${
+            className={`relative flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-full px-3 outline-none focus-visible:ring-2 focus-visible:ring-[#34e0c9] focus-visible:ring-offset-2 focus-visible:ring-offset-[#111113] ${
               isActive
-                ? "gap-2 bg-[#29292c] pr-4 text-[#f3f3f4] shadow-[0_7px_18px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.06),inset_0_2px_0_rgba(255,255,255,0.18)]"
-                : "w-10 bg-[#202023] text-[#f3f3f4] shadow-[0_3px_9px_rgba(0,0,0,0.25),inset_0_1px_0_rgba(255,255,255,0.035),inset_0_2px_0_rgba(255,255,255,0.15)]"
+                ? "bg-[#29292c] text-[#f3f3f4] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                : alwaysShowLabels
+                  ? "bg-transparent text-[#a3a3ab] hover:bg-white/[.05] hover:text-[#f3f3f4]"
+                  : "w-11 bg-[#202023] text-[#f3f3f4] shadow-[0_3px_9px_rgba(0,0,0,0.25),inset_0_1px_0_rgba(255,255,255,0.035),inset_0_2px_0_rgba(255,255,255,0.15)]"
             }`}
           >
             <motion.span
@@ -112,14 +116,14 @@ export default function ExpandingTabs({
               <Icon size="1.18em" weight="regular" aria-hidden="true" />
             </motion.span>
             <AnimatePresence initial={false}>
-              {isActive && (
+              {(isActive || alwaysShowLabels) && (
                 <motion.span
                   layout
                   initial={{ opacity: 0, x: -7 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -7 }}
                   transition={spring}
-                  className="whitespace-nowrap text-sm font-semibold tracking-[0.01em]"
+                  className="navigation-tab-label whitespace-nowrap text-sm font-semibold tracking-[0.01em]"
                 >
                   {tab.label}
                 </motion.span>
