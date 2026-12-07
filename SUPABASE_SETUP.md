@@ -2,6 +2,8 @@
 
 The project URL and public anon key are read from `.env.local`. That file is ignored by Git. Do not add a `service_role` key to the website or commit it.
 
+For a deployed site, also add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under the hosting provider's environment settings (for example, Vercel → Project Settings → Environment Variables), then redeploy.
+
 ## 1. Create the tables and privacy rules
 
 In the Supabase project, open **SQL Editor**, create a query, paste the contents of `supabase/migrations/20261207000100_neuroalign_sessions.sql`, and run it. The migration creates a session table where signed-in users can access only their own rows, plus a patient-free health-check row.
@@ -11,6 +13,8 @@ In the Supabase project, open **SQL Editor**, create a query, paste the contents
 In Supabase, open **Authentication → URL Configuration**. Set the Site URL to the deployed website URL. Add `http://localhost:5173` and the deployed website URL to the allowed redirect URLs. Add any Vercel preview URL patterns used by the team.
 
 The app asks for an email address and sends a one-time sign-in link. Supabase may require a custom SMTP sender before sending email reliably to real users.
+
+The current exercise screen still uses simulated measurements. Do not treat its session results as real patient records. The online session table and storage functions are prepared, but real session syncing should be connected after the camera pipeline replaces the simulation.
 
 ## 3. Enable the scheduled health check
 
