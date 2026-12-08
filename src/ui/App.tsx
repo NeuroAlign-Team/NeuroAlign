@@ -63,21 +63,17 @@ const feedbackCopyKey: Record<CoreMessageKey, UiMessageKey> = {
 function StepProgress({ current, language }: { current: number; language: Language }) {
   const labels: UiMessageKey[] = ["setup", "placementStep", "calibrationStep"];
   return (
-    <ol className="mb-7 flex items-center gap-2" aria-label={t(language, "setupProgress")}>
+    <ol className="setup-step-track" aria-label={t(language, "setupProgress")}>
       {labels.map((label, index) => (
-        <li key={label} className="flex min-w-0 flex-1 items-center gap-2">
+        <li key={label} className="setup-step-item" data-state={index < current ? "complete" : index === current ? "current" : "upcoming"}>
           <span
-            className={`grid size-8 shrink-0 place-items-center rounded-full border text-sm font-extrabold ${
-              index <= current ? "border-[#FFFEF2]/50 bg-[#FFFEF2]/15 text-[#FFFDF4]" : "border-white/10 bg-white/[.025] text-[#91a3b2]"
-            }`}
+            className="setup-step-indicator"
             aria-current={index === current ? "step" : undefined}
           >
             {index < current ? <Check size={16} weight="bold" /> : index + 1}
           </span>
-          <span className={`hidden truncate text-xs font-bold sm:block ${index <= current ? "text-[#d4d6cf]" : "text-[#91a3b2]"}`}>
-            {t(language, label)}
-          </span>
-          {index < labels.length - 1 && <span className="h-px min-w-3 flex-1 bg-white/10" />}
+          <span className="setup-step-label">{t(language, label)}</span>
+          {index < labels.length - 1 && <span className="setup-step-connector"><span style={{ width: index < current ? "100%" : "0%" }} /></span>}
         </li>
       ))}
     </ol>
@@ -193,7 +189,6 @@ function SetupSummary({ exercise, side, language }: { exercise: Exercise; side: 
       <div className="eyebrow">{t(language, "setupSummary")}</div>
       <div className="setup-summary-title">{exerciseName(exercise, language)}</div>
       <div className="setup-summary-arm">{t(language, side)} {t(language, "armLabel")}</div>
-      <div className="setup-summary-footer"><span className="status-dot" />{t(language, "guidedSetup")}</div>
     </aside>
   );
 }
