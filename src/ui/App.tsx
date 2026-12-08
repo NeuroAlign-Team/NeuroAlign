@@ -64,18 +64,19 @@ function StepProgress({ current, language }: { current: number; language: Langua
   const labels: UiMessageKey[] = ["setup", "placementStep", "calibrationStep"];
   return (
     <ol className="setup-step-track" aria-label={t(language, "setupProgress")}>
-      {labels.map((label, index) => (
+      {labels.flatMap((label, index) => [
         <li key={label} className="setup-step-item" data-state={index < current ? "complete" : index === current ? "current" : "upcoming"}>
-          <span
-            className="setup-step-indicator"
-            aria-current={index === current ? "step" : undefined}
-          >
+          <span className="setup-step-indicator" aria-current={index === current ? "step" : undefined}>
             {index < current ? <Check size={16} weight="bold" /> : index + 1}
           </span>
           <span className="setup-step-label">{t(language, label)}</span>
-          {index < labels.length - 1 && <span className="setup-step-connector"><span style={{ width: index < current ? "100%" : "0%" }} /></span>}
-        </li>
-      ))}
+        </li>,
+        ...(index < labels.length - 1 ? [
+          <li key={`${label}-connector`} className="setup-step-connector" aria-hidden="true">
+            <span style={{ width: index < current ? "100%" : "0%" }} />
+          </li>,
+        ] : []),
+      ])}
     </ol>
   );
 }
@@ -111,7 +112,7 @@ function Header({
         <div className="brand-mark" aria-hidden="true"><img className="brand-logo" src="/neuroalign-mark-ivory.png" alt="" width="854" height="757" /></div>
         <div className="brand-name">{t(language, "appName")}</div>
       </div>
-      <nav className="hidden lg:block" aria-label={`${t(language, "appName")} navigation`}>
+      <nav className="hidden xl:block" aria-label={`${t(language, "appName")} navigation`}>
         <ExpandingTabs
           tabs={navigationItems(language)}
           activeTab={navigation}
@@ -145,14 +146,16 @@ function ScreenHeading({
   title,
   description,
   id,
+  className,
 }: {
   eyebrow?: string;
   title: string;
   description?: string;
   id?: string;
+  className?: string;
 }) {
   return (
-    <div className="mb-7">
+    <div className={`mb-7 ${className ?? ""}`}>
       {eyebrow && <div className="eyebrow">{eyebrow}</div>}
       <h1 className="screen-heading" id={id}>{title}</h1>
       {description && <p className="screen-description">{description}</p>}
@@ -182,17 +185,6 @@ function SetupCard({
   );
 }
 
-function SetupSummary({ exercise, side, language }: { exercise: Exercise; side: Side; language: Language }) {
-  return (
-    <aside className="setup-summary" aria-label={t(language, "setupSummary")}>
-      <div className="setup-summary-orbit" aria-hidden="true"><span /><span /><span /></div>
-      <div className="eyebrow">{t(language, "setupSummary")}</div>
-      <div className="setup-summary-title">{exerciseName(exercise, language)}</div>
-      <div className="setup-summary-arm">{t(language, side)} {t(language, "armLabel")}</div>
-    </aside>
-  );
-}
-
 function CameraView({
   videoRef,
   light,
@@ -212,7 +204,10 @@ function CameraView({
         <video ref={videoRef} className="camera-video" playsInline muted aria-label="Mirrored camera preview" />
       ) : (
         <div className="camera-placeholder" aria-hidden="true">
-          <div className="camera-frame-guide"><span className="frame-corner" /><span className="frame-corner" /><span className="frame-corner" /><span className="frame-corner" /><VideoCamera size={34} weight="light" /></div>
+          <div className="camera-viewfinder">
+            <span className="viewfinder-corner" /><span className="viewfinder-corner" /><span className="viewfinder-corner" /><span className="viewfinder-corner" />
+            <span className="viewfinder-focus"><i /><i /><i /><i /><b /></span>
+          </div>
         </div>
       )}
       {showHud && <div className="camera-hud">
@@ -355,74 +350,93 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                     <button className="primary-button hero-start" type="button" onClick={beginSetup}>{copy("startSession")} <ArrowRight size={20} weight="bold" /></button>
                   </div>
                 </div>
-                <aside className="hero-motion" aria-label={copy("movementRhythm")}>
-                  <div className="hero-motion-top"><span className="hero-motion-tag">{copy("guidedPractice")}</span><span className="hero-motion-phase-index" aria-hidden="true"><span>01</span><i /><span>02</span><i /><span>03</span></span></div>
-                  <div className="hero-motion-art" aria-hidden="true">
-                    <svg viewBox="0 0 560 330" role="presentation">
-                      <defs>
-                        <linearGradient id="motion-line" x1="0" y1="1" x2="1" y2="0"><stop stopColor="#5bc7f4" stopOpacity=".16" /><stop offset=".5" stopColor="#5bc7f4" /><stop offset="1" stopColor="#fffef2" stopOpacity=".8" /></linearGradient>
-                        <radialGradient id="motion-glow"><stop stopColor="#5bc7f4" stopOpacity=".28" /><stop offset="1" stopColor="#5bc7f4" stopOpacity="0" /></radialGradient>
-                      </defs>
-                      <circle cx="280" cy="165" r="128" fill="none" stroke="rgba(255,254,242,.07)" />
-                      <circle cx="280" cy="165" r="94" fill="none" stroke="rgba(255,254,242,.07)" strokeDasharray="2 9" />
-                      <circle cx="280" cy="165" r="61" fill="none" stroke="rgba(91,199,244,.14)" />
-                      <circle cx="280" cy="165" r="128" fill="url(#motion-glow)" />
-                      <path className="motion-trail motion-trail-back" d="M42 226 C104 226 115 117 174 117 S248 226 307 226 S389 117 448 117 S502 168 540 168" />
-                      <path className="motion-trail motion-trail-front" d="M42 226 C104 226 115 117 174 117 S248 226 307 226 S389 117 448 117 S502 168 540 168" />
-                      <circle className="motion-node" cx="174" cy="117" r="7" />
-                      <circle className="motion-node motion-node-alt" cx="307" cy="226" r="7" />
-                      <circle className="motion-node" cx="448" cy="117" r="7" />
-                    </svg>
+                <aside className="hero-motion" aria-label={copy("movementCycleTitle")}>
+                  <div className="hero-cycle-heading">
+                    <span className="hero-cycle-kicker">{copy("movementCycleTitle")}</span>
+                    <span className="hero-cycle-count">{copy("movementCycleCount")}</span>
                   </div>
-                  <div className="hero-motion-caption"><div><div className="hero-motion-title">{copy("movementRhythm")}</div><div className="hero-motion-copy">{copy("rhythmInstruction")}</div></div><span className="hero-motion-caption-mark" aria-hidden="true">↗</span></div>
+                  <figure className="hero-cycle-figure">
+                    <svg className="hero-cycle-dial" viewBox="0 0 440 440" role="img" aria-label={`${copy("cycleLift")}, ${copy("cyclePause")}, ${copy("cycleReturn")}`}>
+                      <defs>
+                        <radialGradient id="cycle-center-glow"><stop stopColor="#5bc7f4" stopOpacity=".13" /><stop offset="1" stopColor="#5bc7f4" stopOpacity="0" /></radialGradient>
+                      </defs>
+                      <circle className="cycle-halo" cx="220" cy="220" r="202" />
+                      <circle className="cycle-track" cx="220" cy="220" r="165" />
+                      {Array.from({ length: 60 }, (_, tick) => {
+                        const angle = (tick * 6 - 90) * Math.PI / 180;
+                        const major = tick % 5 === 0;
+                        const inner = major ? 184 : 188;
+                        const outer = 194;
+                        const x1 = 220 + Math.cos(angle) * inner;
+                        const y1 = 220 + Math.sin(angle) * inner;
+                        const x2 = 220 + Math.cos(angle) * outer;
+                        const y2 = 220 + Math.sin(angle) * outer;
+                        return <line key={tick} className={major ? "cycle-tick cycle-tick-major" : "cycle-tick"} x1={x1} y1={y1} x2={x2} y2={y2} />;
+                      })}
+                      <circle className="cycle-segment cycle-segment-lift" cx="220" cy="220" r="165" pathLength="100" />
+                      <circle className="cycle-segment cycle-segment-pause" cx="220" cy="220" r="165" pathLength="100" />
+                      <circle className="cycle-segment cycle-segment-return" cx="220" cy="220" r="165" pathLength="100" />
+                      <circle className="cycle-center-glow" cx="220" cy="220" r="116" fill="url(#cycle-center-glow)" />
+                      <circle className="cycle-center" cx="220" cy="220" r="78" />
+                      <text className="cycle-center-number" x="220" y="211">01</text>
+                      <text className="cycle-center-label" x="220" y="239">{copy("cycleRep")}</text>
+                      <text className="cycle-phase cycle-phase-lift" x="220" y="35">{copy("cycleLift")}</text>
+                      <text className="cycle-phase cycle-phase-pause" x="384" y="333">{copy("cyclePause")}</text>
+                      <text className="cycle-phase cycle-phase-return" x="56" y="333">{copy("cycleReturn")}</text>
+                    </svg>
+                    <figcaption className="hero-cycle-caption">{copy("rhythmInstruction")}</figcaption>
+                  </figure>
                 </aside>
               </section>
             )}
 
             {screen === "setup" && (
-              <section className="flex flex-1 flex-col" aria-labelledby="setup-title">
+              <section className="setup-screen flex flex-1 flex-col" aria-labelledby="setup-title">
                 <StepProgress current={0} language={language} />
-                <ScreenHeading id="setup-title" eyebrow={copy("stroke")} title={copy("setUp")} description={copy("setUpLead")} />
+                <ScreenHeading id="setup-title" eyebrow={copy("stroke")} title={copy("setUp")} description={copy("setUpLead")} className="setup-screen-heading" />
                 <div className="setup-layout">
                   <div className="setup-options">
                     <div className="practice-context">
                       <span className="choice-icon" aria-hidden="true"><Armchair size={22} /></span>
                       <div><strong>{copy("strokeDetail")}</strong><p>{copy("practiceContext")}</p></div>
                     </div>
-                    <div>
+                    <div className="setup-exercise">
                       <div className="eyebrow">{copy("exercise")}</div>
-                      <div className="content-grid grid-cols-1 sm:grid-cols-2">
-                        <SetupCard pressed={exercise === "front_raise"} icon={<ArrowRight className="-rotate-45" size={22} />} title={copy("frontRaise")} detail="" onClick={() => setExercise("front_raise")} />
-                        <SetupCard pressed={exercise === "side_raise"} icon={<ArrowRight size={22} />} title={copy("sideRaise")} detail="" onClick={() => setExercise("side_raise")} />
+                      <div className="content-grid setup-exercise-grid grid-cols-1 sm:grid-cols-2">
+                        <SetupCard pressed={exercise === "front_raise"} icon={<ArrowRight className="-rotate-45" size={22} />} title={copy("frontRaise")} detail={copy("frontRaiseDetail")} onClick={() => setExercise("front_raise")} />
+                        <SetupCard pressed={exercise === "side_raise"} icon={<ArrowRight size={22} />} title={copy("sideRaise")} detail={copy("sideRaiseDetail")} onClick={() => setExercise("side_raise")} />
                       </div>
                     </div>
-                    <div>
+                    <div className="setup-side">
                       <div className="eyebrow">{copy("weakArm")}</div>
-                      <div className="button-row">
-                        <button className={side === "left" ? "primary-button" : "secondary-button"} aria-pressed={side === "left"} type="button" onClick={() => setSide("left")}>{copy("left")}</button>
-                        <button className={side === "right" ? "primary-button" : "secondary-button"} aria-pressed={side === "right"} type="button" onClick={() => setSide("right")}>{copy("right")}</button>
+                      <div className="arm-selector" role="group" aria-label={copy("weakArm")}>
+                        <button className="arm-selector-option" aria-pressed={side === "left"} type="button" onClick={() => setSide("left")}>{copy("left")}</button>
+                        <button className="arm-selector-option" aria-pressed={side === "right"} type="button" onClick={() => setSide("right")}>{copy("right")}</button>
                       </div>
                     </div>
                   </div>
-                  <SetupSummary exercise={exercise} side={side} language={language} />
                 </div>
                 <div className="step-footer"><button className="quiet-button" type="button" onClick={() => setScreen("home")}><ArrowLeft size={18} /> {copy("navHome")}</button><div className="button-row"><button className="primary-button" type="button" onClick={() => setScreen("placement")}>{copy("continue")} <ArrowRight size={19} weight="bold" /></button></div></div>
               </section>
             )}
 
             {screen === "placement" && (
-              <section className="flex flex-1 flex-col" aria-labelledby="placement-title">
+              <section className="placement-screen flex flex-1 flex-col" aria-labelledby="placement-title">
                 <StepProgress current={1} language={language} />
-                <ScreenHeading id="placement-title" eyebrow={`${modeName(mode, language)} · ${exerciseName(exercise, language)}`} title={copy("placement")} description={copy("placementLead")} />
-                <div className="grid flex-1 items-start gap-6 lg:grid-cols-[1fr_1.1fr]">
-                  <div className="content-grid">
-                    <div className="surface flex items-start gap-4 p-5"><span className="choice-icon"><Ruler size={23} /></span><div><strong>{copy("distance")}</strong><p className="choice-detail">{copy("distanceDetail")}</p></div></div>
-                    <div className="surface flex items-start gap-4 p-5"><span className="choice-icon"><VideoCamera size={23} /></span><div><strong>{copy("fullView")}</strong><p className="choice-detail">{copy("fullViewDetail")}</p></div></div>
-                    <div className="surface flex items-start gap-4 p-5"><span className="choice-icon"><Sun size={23} /></span><div><strong>{copy("lighting")}</strong><p className="choice-detail">{copy("lightingDetail")}</p></div></div>
-                  </div>
-                  <div>
-                    <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} />
-                    <p className="permission-notice mt-3"><ShieldCheck size={19} className="shrink-0 text-[#FFFEF2]" />{copy("cameraPermission")}</p>
+                <div className="placement-heading-row">
+                  <ScreenHeading id="placement-title" eyebrow={`${modeName(mode, language)} · ${exerciseName(exercise, language)}`} title={copy("placement")} description={copy("placementLead")} className="placement-heading" />
+                  <div className="placement-edition" aria-label="Step 2 of 3"><span>02</span><i /><span>03</span></div>
+                </div>
+                <div className="placement-layout">
+                  <ol className="placement-guide" aria-label={copy("placementLead")}>
+                    <li><span className="placement-guide-index">01</span><span className="choice-icon"><Ruler size={22} /></span><span className="placement-guide-copy"><strong>{copy("distance")}</strong><span>{copy("distanceDetail")}</span></span></li>
+                    <li><span className="placement-guide-index">02</span><span className="choice-icon"><VideoCamera size={22} /></span><span className="placement-guide-copy"><strong>{copy("fullView")}</strong><span>{copy("fullViewDetail")}</span></span></li>
+                    <li><span className="placement-guide-index">03</span><span className="choice-icon"><Sun size={22} /></span><span className="placement-guide-copy"><strong>{copy("lighting")}</strong><span>{copy("lightingDetail")}</span></span></li>
+                  </ol>
+                  <div className="placement-stage">
+                    <div className="placement-stage-heading"><span className="placement-stage-label">{copy("cameraPreview")}</span><span className="placement-stage-status"><i />{copy(session.cameraStatus === "ready" ? "cameraReady" : "cameraOff")}</span></div>
+                    <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} />
+                    <p className="permission-notice"><ShieldCheck size={18} className="shrink-0" />{copy("cameraPermission")}</p>
                     {session.cameraStatus === "denied" || session.cameraStatus === "missing" || session.cameraStatus === "error" ? (
                       <div role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-[#e5908d]/25 bg-[#e5908d]/[.07] p-4 text-sm text-[#f2d2ce]"><WarningCircle size={20} className="mt-0.5 shrink-0" />{copy(session.cameraError)}</div>
                     ) : null}
@@ -445,19 +459,26 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
             )}
 
             {screen === "calibration" && (
-              <section className="flex flex-1 flex-col" aria-labelledby="calibration-title">
+              <section className="calibration-screen flex flex-1 flex-col" aria-labelledby="calibration-title">
                 <StepProgress current={2} language={language} />
-                <div className="grid flex-1 items-center gap-8 md:grid-cols-[.85fr_1.15fr]">
-                  <div>
+                <div className="calibration-layout">
+                  <div className="calibration-copy">
                     <div className="eyebrow">{copy("calibration")}</div>
                     <h1 className="screen-heading" id="calibration-title">{calibrationReady ? copy("calibrationReady") : copy("holdStill")}</h1>
                     <p className="screen-description">{copy("calibrationLead")}</p>
-                    <div className="calibration-status"><span className={`status-dot ${session.cameraStatus !== "ready" ? "!bg-[#e3b969] !text-[#e3b969]" : ""}`} />{session.cameraStatus === "ready" ? copy("cameraReady") : copy("demoSession")}</div>
-                    <div className="calibration-progress" role="progressbar" aria-label={copy("calibrationProgress")} aria-valuenow={calibrationProgress} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${calibrationProgress}%` }} /></div>
-                    <div className="calibration-time">{calibrationReady ? copy("cameraReady") : `${Math.ceil((100 - calibrationProgress) * 0.03)}s`}</div>
+                    <div className="calibration-readout">
+                      <div className="calibration-orbit" role="progressbar" aria-label={copy("calibrationProgress")} aria-valuenow={calibrationProgress} aria-valuemin={0} aria-valuemax={100} style={{ background: `conic-gradient(var(--green) ${calibrationProgress}%, rgba(255,254,242,.12) 0)` }}>
+                        <div className="calibration-orbit-core"><strong>{calibrationReady ? "✓" : `${Math.ceil((100 - calibrationProgress) * 0.03)}s`}</strong><span>{copy("calibrationTimerLabel")}</span></div>
+                      </div>
+                      <div className="calibration-readout-copy"><span className="calibration-status"><i className={session.cameraStatus === "ready" ? "is-ready" : "is-demo"} />{session.cameraStatus === "ready" ? copy("cameraReady") : copy("demoSession")}</span><p>{copy("calibrationProgress")}</p></div>
+                    </div>
                   </div>
-                  <div className="calibration-preview">
-                    <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} />
+                  <div className="calibration-stage">
+                    <div className="calibration-stage-heading"><span>{copy("cameraPreview")}</span><span className="calibration-stage-index">02<span>/</span>03</span></div>
+                    <div className="calibration-preview">
+                      <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} />
+                    </div>
+                    <div className="calibration-stage-footer"><span className="calibration-stage-dot" /><span>{copy("calibration")}</span><span className="calibration-stage-line" /><span>{copy("cameraReady")}</span></div>
                   </div>
                 </div>
                 <div className="step-footer"><button className="quiet-button" type="button" onClick={() => setScreen("placement")}><ArrowLeft size={18} /> {copy("placementStep")}</button><div className="button-row"><button className="primary-button" type="button" disabled={!calibrationReady} onClick={() => { session.startSession(); setScreen("exercise"); }}>{copy("beginSession")} <Play size={18} weight="fill" /></button></div></div>
