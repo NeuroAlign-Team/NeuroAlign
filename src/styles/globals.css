@@ -181,11 +181,19 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .cycle-segment-return { stroke:#fffef2; stroke-opacity:.78; transform:rotate(135deg); transform-origin:220px 220px; }
 .cycle-center-glow { pointer-events:none; }
 .cycle-center { fill:rgba(10,25,41,.76); stroke:rgba(255,254,242,.12); stroke-width:1; }
-.cycle-center-number { fill:var(--ink); font-size:43px; font-weight:800; letter-spacing:-.07em; text-anchor:middle; }
-.cycle-center-label { fill:#a8c3d4; font-size:10px; font-weight:800; letter-spacing:.2em; text-anchor:middle; }
+.cycle-center-phase { fill:var(--ink); font-size:24px; font-weight:850; letter-spacing:.06em; text-anchor:middle; opacity:0; animation:cycle-phase-switch 9s ease-in-out infinite; }
+.cycle-center-phase.cycle-phase-lift { animation-delay:0s; }
+.cycle-center-phase.cycle-phase-pause { animation-delay:3s; }
+.cycle-center-phase.cycle-phase-return { animation-delay:6s; }
+.cycle-center-label { fill:#a8c3d4; font-size:9px; font-weight:800; letter-spacing:.14em; text-anchor:middle; }
+.cycle-orbit-marker { fill:#5bc7f4; filter:drop-shadow(0 0 7px currentColor); transform-box:view-box; transform-origin:220px 220px; animation:cycle-orbit 9s linear infinite,cycle-marker-color 9s steps(1,end) infinite; }
+.cycle-orbit-marker circle { stroke:currentColor; stroke-width:2; }
+@keyframes cycle-orbit { to { transform:rotate(360deg); } }
+@keyframes cycle-marker-color { 0%,32% { color:#5bc7f4; } 33%,65% { color:#d7b86f; } 66%,100% { color:#fffef2; } }
+@keyframes cycle-phase-switch { 0%,27% { opacity:1; } 33%,100% { opacity:0; } }
 .cycle-phase { fill:var(--ink); font-size:11px; font-weight:800; letter-spacing:.16em; text-anchor:middle; }
-.cycle-phase-lift { fill:#8ce0ff; }
-.cycle-phase-pause { fill:#e2c77f; }
+.cycle-phase-lift { fill:#5bc7f4; }
+.cycle-phase-pause { fill:#d7b86f; }
 .cycle-phase-return { fill:#fffef2; }
 .hero-cycle-caption { margin-top:-5px; color:var(--muted); font-size:14px; font-weight:600; letter-spacing:.04em; text-align:center; }
 .camera-panel { position:relative; min-height:300px; aspect-ratio:16/10; overflow:hidden; background:#071321; border:4px solid var(--green); border-radius:24px; box-shadow:0 0 30px color-mix(in srgb,var(--green) 15%,transparent),var(--shadow-raised); }
