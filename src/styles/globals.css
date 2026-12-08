@@ -141,8 +141,10 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .hero-motion::before { position:absolute; z-index:-1; top:-90px; right:-72px; width:290px; aspect-ratio:1; border:1px solid rgba(91,199,244,.12); border-radius:50%; content:""; }
 .hero-motion::after { position:absolute; z-index:-1; top:-48px; right:-30px; width:206px; aspect-ratio:1; border:1px solid rgba(91,199,244,.1); border-radius:50%; content:""; }
 .hero-motion-top { display:flex; align-items:center; justify-content:space-between; gap:16px; }
-.hero-motion-tag { min-height:36px; display:inline-flex; align-items:center; gap:9px; padding:0 12px; border:1px solid rgba(255,254,242,.1); border-radius:999px; background:rgba(255,254,242,.045); color:#d3dfe8; font-size:12px; font-weight:800; letter-spacing:.04em; }
-.hero-motion-mark { width:12px; height:12px; border:1px solid #5bc7f4; border-radius:50%; background:#5bc7f4; box-shadow:0 0 0 6px rgba(91,199,244,.1),0 0 24px rgba(91,199,244,.72); }
+.hero-motion-tag { min-height:36px; display:inline-flex; align-items:center; padding:0 12px; border:1px solid rgba(91,199,244,.24); border-radius:999px; background:rgba(91,199,244,.07); color:#9bdfff; font-size:11px; font-weight:800; letter-spacing:.14em; }
+.hero-motion-phase-index { display:inline-flex; align-items:center; gap:8px; color:#8fa9bb; font-size:11px; font-weight:800; letter-spacing:.06em; }
+.hero-motion-phase-index span:first-child { color:#8ce0ff; }
+.hero-motion-phase-index i { width:18px; height:1px; background:rgba(143,169,187,.38); }
 .hero-motion-art { min-height:270px; display:grid; place-items:center; margin:10px -10px 12px; }
 .hero-motion-art svg { display:block; width:100%; height:auto; max-height:310px; overflow:visible; }
 .motion-trail { fill:none; stroke-linecap:round; stroke-linejoin:round; }
@@ -153,7 +155,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .hero-motion-caption { display:flex; align-items:center; justify-content:space-between; gap:20px; padding-top:20px; border-top:1px solid rgba(255,254,242,.12); }
 .hero-motion-title { color:var(--ink); font-size:20px; font-weight:800; letter-spacing:-.025em; }
 .hero-motion-copy { margin-top:5px; color:var(--muted); font-size:15px; }
-.hero-motion-arrow { width:44px; height:44px; display:grid; flex:0 0 44px; place-items:center; border:1px solid rgba(91,199,244,.25); border-radius:50%; color:#5bc7f4; background:rgba(91,199,244,.08); }
+.hero-motion-caption-mark { width:42px; height:42px; display:grid; flex:0 0 42px; place-items:center; border:1px solid rgba(91,199,244,.28); border-radius:14px; color:#8ce0ff; background:rgba(91,199,244,.08); font-size:20px; }
 @keyframes motion-flow { to { stroke-dashoffset:-112; } }
 .camera-panel { position:relative; min-height:300px; aspect-ratio:16/10; overflow:hidden; background:#071321; border:4px solid var(--green); border-radius:24px; box-shadow:0 0 30px color-mix(in srgb,var(--green) 15%,transparent),var(--shadow-raised); }
 .camera-panel[data-light="yellow"] { border-color:var(--yellow); box-shadow:0 0 30px color-mix(in srgb,var(--yellow) 15%,transparent),var(--shadow-raised); }

@@ -361,7 +361,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                   </div>
                 </div>
                 <aside className="hero-motion" aria-label={copy("movementRhythm")}>
-                  <div className="hero-motion-top"><span className="hero-motion-tag"><span className="status-dot" />{copy("guidedPractice")}</span><span className="hero-motion-mark" aria-hidden="true" /></div>
+                  <div className="hero-motion-top"><span className="hero-motion-tag">{copy("guidedPractice")}</span><span className="hero-motion-phase-index" aria-hidden="true"><span>01</span><i /><span>02</span><i /><span>03</span></span></div>
                   <div className="hero-motion-art" aria-hidden="true">
                     <svg viewBox="0 0 560 330" role="presentation">
                       <defs>
@@ -379,7 +379,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                       <circle className="motion-node" cx="448" cy="117" r="7" />
                     </svg>
                   </div>
-                  <div className="hero-motion-caption"><div><div className="hero-motion-title">{copy("movementRhythm")}</div><div className="hero-motion-copy">{copy("rhythmInstruction")}</div></div><span className="hero-motion-arrow" aria-hidden="true"><ArrowRight size={19} /></span></div>
+                  <div className="hero-motion-caption"><div><div className="hero-motion-title">{copy("movementRhythm")}</div><div className="hero-motion-copy">{copy("rhythmInstruction")}</div></div><span className="hero-motion-caption-mark" aria-hidden="true">↗</span></div>
                 </aside>
               </section>
             )}
