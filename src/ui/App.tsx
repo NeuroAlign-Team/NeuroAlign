@@ -355,24 +355,31 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                 <div className="hero-copy">
                   <div className="eyebrow">{copy("homeTag")}</div>
                   <h1 className="hero-title" id="welcome-title">{language === "en" ? <>Practice your<br /><em>arm raise at home.</em></> : copy("homeTitle")}</h1>
+                  <p className="hero-lede">{copy("homeLead")}</p>
                   <div className="button-row">
-                    <button className="primary-button" type="button" onClick={beginSetup}>{copy("start")} <ArrowRight size={20} weight="bold" /></button>
+                    <button className="primary-button hero-start" type="button" onClick={beginSetup}>{copy("startSession")} <ArrowRight size={20} weight="bold" /></button>
                   </div>
                 </div>
-                <aside className="hero-guide" aria-label={copy("sessionFlow")}>
-                  <div className="hero-guide-heading"><span className="eyebrow">{copy("sessionFlow")}</span><span className="hero-guide-count">03</span></div>
-                  {[
-                    { key: "flowExercise" as const, icon: <Barbell size={21} /> },
-                    { key: "flowCamera" as const, icon: <VideoCamera size={21} /> },
-                    { key: "flowFeedback" as const, icon: <CheckCircle size={21} /> },
-                  ].map((step, index) => (
-                    <div className="hero-guide-step" key={step.key}>
-                      <span className="hero-guide-number">0{index + 1}</span>
-                      <span className="hero-guide-icon" aria-hidden="true">{step.icon}</span>
-                      <span>{copy(step.key)}</span>
-                    </div>
-                  ))}
-                  <div className="hero-guide-foot"><span className="hero-guide-line" /><span>{copy("atYourPace")}</span></div>
+                <aside className="hero-motion" aria-label={copy("movementRhythm")}>
+                  <div className="hero-motion-top"><span className="hero-motion-tag"><span className="status-dot" />{copy("guidedPractice")}</span><span className="hero-motion-mark" aria-hidden="true" /></div>
+                  <div className="hero-motion-art" aria-hidden="true">
+                    <svg viewBox="0 0 560 330" role="presentation">
+                      <defs>
+                        <linearGradient id="motion-line" x1="0" y1="1" x2="1" y2="0"><stop stopColor="#5bc7f4" stopOpacity=".16" /><stop offset=".5" stopColor="#5bc7f4" /><stop offset="1" stopColor="#fffef2" stopOpacity=".8" /></linearGradient>
+                        <radialGradient id="motion-glow"><stop stopColor="#5bc7f4" stopOpacity=".28" /><stop offset="1" stopColor="#5bc7f4" stopOpacity="0" /></radialGradient>
+                      </defs>
+                      <circle cx="280" cy="165" r="128" fill="none" stroke="rgba(255,254,242,.07)" />
+                      <circle cx="280" cy="165" r="94" fill="none" stroke="rgba(255,254,242,.07)" strokeDasharray="2 9" />
+                      <circle cx="280" cy="165" r="61" fill="none" stroke="rgba(91,199,244,.14)" />
+                      <circle cx="280" cy="165" r="128" fill="url(#motion-glow)" />
+                      <path className="motion-trail motion-trail-back" d="M42 226 C104 226 115 117 174 117 S248 226 307 226 S389 117 448 117 S502 168 540 168" />
+                      <path className="motion-trail motion-trail-front" d="M42 226 C104 226 115 117 174 117 S248 226 307 226 S389 117 448 117 S502 168 540 168" />
+                      <circle className="motion-node" cx="174" cy="117" r="7" />
+                      <circle className="motion-node motion-node-alt" cx="307" cy="226" r="7" />
+                      <circle className="motion-node" cx="448" cy="117" r="7" />
+                    </svg>
+                  </div>
+                  <div className="hero-motion-caption"><div><div className="hero-motion-title">{copy("movementRhythm")}</div><div className="hero-motion-copy">{copy("rhythmInstruction")}</div></div><span className="hero-motion-arrow" aria-hidden="true"><ArrowRight size={19} /></span></div>
                 </aside>
               </section>
             )}
