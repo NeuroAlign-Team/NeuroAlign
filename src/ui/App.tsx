@@ -359,6 +359,9 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                     <svg className="hero-cycle-dial" viewBox="0 0 440 440" role="img" aria-label={`${copy("cycleLift")}, ${copy("cyclePause")}, ${copy("cycleReturn")}`}>
                       <defs>
                         <radialGradient id="cycle-center-glow"><stop stopColor="#5bc7f4" stopOpacity=".13" /><stop offset="1" stopColor="#5bc7f4" stopOpacity="0" /></radialGradient>
+                        <path id="cycle-label-lift" d="M 164.4 12.3 A 215 215 0 0 1 427.7 164.4" />
+                        <path id="cycle-label-pause" d="M 427.7 275.6 A 215 215 0 0 1 164.4 427.7" />
+                        <path id="cycle-label-return" d="M 68 68 A 215 215 0 0 0 68 372" />
                       </defs>
                       <circle className="cycle-halo" cx="220" cy="220" r="202" />
                       <circle className="cycle-track" cx="220" cy="220" r="165" />
@@ -376,15 +379,16 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                       <circle className="cycle-segment cycle-segment-lift" cx="220" cy="220" r="165" pathLength="100" />
                       <circle className="cycle-segment cycle-segment-pause" cx="220" cy="220" r="165" pathLength="100" />
                       <circle className="cycle-segment cycle-segment-return" cx="220" cy="220" r="165" pathLength="100" />
+                      <g className="cycle-orbit-marker"><circle cx="220" cy="55" r="5" /></g>
                       <circle className="cycle-center-glow" cx="220" cy="220" r="116" fill="url(#cycle-center-glow)" />
                       <circle className="cycle-center" cx="220" cy="220" r="78" />
-                      <text className="cycle-center-number" x="220" y="211">01</text>
-                      <text className="cycle-center-label" x="220" y="239">{copy("cycleRep")}</text>
-                      <text className="cycle-phase cycle-phase-lift" x="220" y="35">{copy("cycleLift")}</text>
-                      <text className="cycle-phase cycle-phase-pause" x="384" y="333">{copy("cyclePause")}</text>
-                      <text className="cycle-phase cycle-phase-return" x="56" y="333">{copy("cycleReturn")}</text>
+                      <text className="cycle-center-phase cycle-phase-lift" x="220" y="220" dominantBaseline="central">{copy("cycleLift")}</text>
+                      <text className="cycle-center-phase cycle-phase-pause" x="220" y="220" dominantBaseline="central">{copy("cyclePause")}</text>
+                      <text className="cycle-center-phase cycle-phase-return" x="220" y="220" dominantBaseline="central">{copy("cycleReturn")}</text>
+                      <text className="cycle-phase cycle-phase-lift"><textPath href="#cycle-label-lift" startOffset="50%" textAnchor="middle">{copy("cycleLift")}</textPath></text>
+                      <text className="cycle-phase cycle-phase-pause"><textPath href="#cycle-label-pause" startOffset="50%" textAnchor="middle">{copy("cyclePause")}</textPath></text>
+                      <text className="cycle-phase cycle-phase-return"><textPath href="#cycle-label-return" startOffset="50%" textAnchor="middle">{copy("cycleReturn")}</textPath></text>
                     </svg>
-                    <figcaption className="hero-cycle-caption">{copy("rhythmInstruction")}</figcaption>
                   </figure>
                 </aside>
               </section>
