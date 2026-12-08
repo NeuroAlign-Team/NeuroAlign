@@ -157,6 +157,15 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
     setError(signOutError ? "accountProblem" : null);
   }
 
+  function toggleAuthMode() {
+    setMode((currentMode) => currentMode === "sign-in" ? "sign-up" : "sign-in");
+    setEmail("");
+    setPassword("");
+    setNotice(null);
+    setError(null);
+    setShowPassword(false);
+  }
+
   if (!ready) {
     return <main className="grid min-h-screen place-items-center bg-[#071321] p-6 text-[#FFFEF2]">{t(language, "loadingAccount")}</main>;
   }
@@ -215,7 +224,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
       <section className="auth-layout" aria-labelledby="auth-title">
         <div className="auth-main">
           <header className="auth-topbar">
-            <div className="auth-brand"><span className="auth-brand-mark"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>NeuroAlign</span></div>
+            <div className="auth-brand"><span className="auth-brand-mark"><img src="/neuroalign-mark-transparent.png" alt="" /></span><span>NeuroAlign</span></div>
             <div className="auth-language" aria-label="Language">
               <button type="button" aria-pressed={language === "en"} onClick={() => onLanguageChange("en")}>EN</button>
               <button type="button" aria-pressed={language === "ta"} onClick={() => onLanguageChange("ta")}>தமிழ்</button>
@@ -262,22 +271,53 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
           </button>
             </form>
             <div className="auth-links">
-          <button className="auth-link" type="button" onClick={() => { setMode(mode === "sign-in" ? "sign-up" : "sign-in"); setNotice(null); setError(null); }}>
+          <button className="auth-link" type="button" onClick={toggleAuthMode}>
             {t(language, mode === "sign-in" ? "needAccount" : "existingAccount")}
           </button>
           {mode === "sign-in" && <button className="auth-link" type="button" onClick={() => void sendPasswordReset()}>{t(language, "forgotPassword")}</button>}
             </div>
-            <p className="auth-stay-signed">{t(language, "staySignedIn")}</p>
+            {mode === "sign-in" && <p className="auth-stay-signed">{t(language, "staySignedIn")}</p>}
             {noticeCopy && <p className="auth-message" role="status">{noticeCopy}</p>}
             {error && <p className="auth-message" data-kind="error" role="alert">{t(language, error)}</p>}
           </div>
         </div>
         <aside className="auth-story" aria-label={t(language, "authArtTitle")}>
-          <span className="auth-story-label">{t(language, "trainingAid")}</span>
-          <div className="auth-story-art" aria-hidden="true"><img src="/neuroalign-mark-ivory.png" alt="" width="854" height="757" /></div>
+          <div className="auth-story-art" aria-hidden="true">
+            <svg className="auth-motion-art" viewBox="0 0 520 420" fill="none">
+              <defs>
+                <radialGradient id="auth-orb-fill" cx="0" cy="0" r="1" gradientTransform="translate(231 174) rotate(58) scale(132)">
+                  <stop stopColor="#28536A" stopOpacity=".84" />
+                  <stop offset=".66" stopColor="#102A3D" stopOpacity=".72" />
+                  <stop offset="1" stopColor="#0A1C2B" stopOpacity=".16" />
+                </radialGradient>
+                <linearGradient id="auth-orbit-color" x1="86" y1="138" x2="431" y2="283" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#5BC7F4" stopOpacity=".12" />
+                  <stop offset=".52" stopColor="#5BC7F4" />
+                  <stop offset="1" stopColor="#E0BD70" stopOpacity=".68" />
+                </linearGradient>
+              </defs>
+              <circle className="auth-orb-aura" cx="260" cy="208" r="137" />
+              <ellipse className="auth-orbit auth-orbit-wide" cx="260" cy="208" rx="190" ry="106" transform="rotate(-21 260 208)" />
+              <ellipse className="auth-orbit auth-orbit-tall" cx="260" cy="208" rx="140" ry="170" transform="rotate(31 260 208)" />
+              <ellipse className="auth-orbit auth-orbit-inner" cx="260" cy="208" rx="111" ry="62" transform="rotate(-21 260 208)" />
+              <circle className="auth-orb-core" cx="260" cy="208" r="72" />
+              <circle className="auth-orb-highlight" cx="232" cy="174" r="3" />
+              <circle className="auth-orb-highlight auth-orb-highlight-small" cx="284" cy="239" r="2" />
+              <g className="auth-motion-runner">
+                <circle className="auth-motion-runner-halo" r="9">
+                  <animate attributeName="r" values="7;11;7" dur="2.4s" repeatCount="indefinite" />
+                </circle>
+                <circle className="auth-motion-runner-core" r="3" />
+                <animateMotion
+                  dur="8s"
+                  repeatCount="indefinite"
+                  path="M 82 139 A 190 106 -21 1 1 438 277 A 190 106 -21 1 1 82 139"
+                />
+              </g>
+            </svg>
+          </div>
           <div className="auth-story-copy">
             <h2>{t(language, "authArtTitle")}</h2>
-            <p>{t(language, "authArtCopy")}</p>
           </div>
           <div className="auth-story-foot"><span className="auth-story-foot-mark" aria-hidden="true" />{t(language, "authArtFoot")}</div>
         </aside>

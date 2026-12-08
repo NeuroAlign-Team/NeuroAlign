@@ -432,11 +432,6 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                   <div className="placement-edition" aria-label="Step 2 of 3"><span>02</span><i /><span>03</span></div>
                 </div>
                 <div className="placement-layout">
-                  <ol className="placement-guide" aria-label={copy("placementLead")}>
-                    <li><span className="placement-guide-index">01</span><span className="choice-icon"><Ruler size={22} /></span><span className="placement-guide-copy"><strong>{copy("distance")}</strong><span>{copy("distanceDetail")}</span></span></li>
-                    <li><span className="placement-guide-index">02</span><span className="choice-icon"><VideoCamera size={22} /></span><span className="placement-guide-copy"><strong>{copy("fullView")}</strong><span>{copy("fullViewDetail")}</span></span></li>
-                    <li><span className="placement-guide-index">03</span><span className="choice-icon"><Sun size={22} /></span><span className="placement-guide-copy"><strong>{copy("lighting")}</strong><span>{copy("lightingDetail")}</span></span></li>
-                  </ol>
                   <div className="placement-stage">
                     <div className="placement-stage-heading"><span className="placement-stage-label">{copy("cameraPreview")}</span><span className="placement-stage-status"><i />{copy(session.cameraStatus === "ready" ? "cameraReady" : "cameraOff")}</span></div>
                     <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} />
@@ -445,6 +440,11 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                       <div role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-[#e5908d]/25 bg-[#e5908d]/[.07] p-4 text-sm text-[#f2d2ce]"><WarningCircle size={20} className="mt-0.5 shrink-0" />{copy(session.cameraError)}</div>
                     ) : null}
                   </div>
+                  <ol className="placement-guide" aria-label={copy("placementLead")}>
+                    <li><span className="placement-guide-index">01</span><span className="choice-icon"><Ruler size={22} /></span><span className="placement-guide-copy"><strong>{copy("distance")}</strong></span></li>
+                    <li><span className="placement-guide-index">02</span><span className="choice-icon"><VideoCamera size={22} /></span><span className="placement-guide-copy"><strong>{copy("fullView")}</strong></span></li>
+                    <li><span className="placement-guide-index">03</span><span className="choice-icon"><Sun size={22} /></span><span className="placement-guide-copy"><strong>{copy("lighting")}</strong></span></li>
+                  </ol>
                 </div>
                 <div className="step-footer">
                   <button className="quiet-button" type="button" onClick={() => { session.stopCamera(); setScreen("setup"); }}><ArrowLeft size={18} /> {copy("setup")}</button>
