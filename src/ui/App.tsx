@@ -359,6 +359,9 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                     <svg className="hero-cycle-dial" viewBox="0 0 440 440" role="img" aria-label={`${copy("cycleLift")}, ${copy("cyclePause")}, ${copy("cycleReturn")}`}>
                       <defs>
                         <radialGradient id="cycle-center-glow"><stop stopColor="#5bc7f4" stopOpacity=".13" /><stop offset="1" stopColor="#5bc7f4" stopOpacity="0" /></radialGradient>
+                        <path id="cycle-label-lift" d="M 164.4 12.3 A 215 215 0 0 1 427.7 164.4" />
+                        <path id="cycle-label-pause" d="M 427.7 275.6 A 215 215 0 0 1 164.4 427.7" />
+                        <path id="cycle-label-return" d="M 68 68 A 215 215 0 0 0 68 372" />
                       </defs>
                       <circle className="cycle-halo" cx="220" cy="220" r="202" />
                       <circle className="cycle-track" cx="220" cy="220" r="165" />
@@ -376,15 +379,16 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                       <circle className="cycle-segment cycle-segment-lift" cx="220" cy="220" r="165" pathLength="100" />
                       <circle className="cycle-segment cycle-segment-pause" cx="220" cy="220" r="165" pathLength="100" />
                       <circle className="cycle-segment cycle-segment-return" cx="220" cy="220" r="165" pathLength="100" />
+                      <g className="cycle-orbit-marker"><circle cx="220" cy="55" r="5" /></g>
                       <circle className="cycle-center-glow" cx="220" cy="220" r="116" fill="url(#cycle-center-glow)" />
                       <circle className="cycle-center" cx="220" cy="220" r="78" />
-                      <text className="cycle-center-number" x="220" y="211">01</text>
-                      <text className="cycle-center-label" x="220" y="239">{copy("cycleRep")}</text>
-                      <text className="cycle-phase cycle-phase-lift" x="220" y="35">{copy("cycleLift")}</text>
-                      <text className="cycle-phase cycle-phase-pause" x="384" y="333">{copy("cyclePause")}</text>
-                      <text className="cycle-phase cycle-phase-return" x="56" y="333">{copy("cycleReturn")}</text>
+                      <text className="cycle-center-phase cycle-phase-lift" x="220" y="220" dominantBaseline="central">{copy("cycleLift")}</text>
+                      <text className="cycle-center-phase cycle-phase-pause" x="220" y="220" dominantBaseline="central">{copy("cyclePause")}</text>
+                      <text className="cycle-center-phase cycle-phase-return" x="220" y="220" dominantBaseline="central">{copy("cycleReturn")}</text>
+                      <text className="cycle-phase cycle-phase-lift"><textPath href="#cycle-label-lift" startOffset="50%" textAnchor="middle">{copy("cycleLift")}</textPath></text>
+                      <text className="cycle-phase cycle-phase-pause"><textPath href="#cycle-label-pause" startOffset="50%" textAnchor="middle">{copy("cyclePause")}</textPath></text>
+                      <text className="cycle-phase cycle-phase-return"><textPath href="#cycle-label-return" startOffset="50%" textAnchor="middle">{copy("cycleReturn")}</textPath></text>
                     </svg>
-                    <figcaption className="hero-cycle-caption">{copy("rhythmInstruction")}</figcaption>
                   </figure>
                 </aside>
               </section>
@@ -428,11 +432,6 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                   <div className="placement-edition" aria-label="Step 2 of 3"><span>02</span><i /><span>03</span></div>
                 </div>
                 <div className="placement-layout">
-                  <ol className="placement-guide" aria-label={copy("placementLead")}>
-                    <li><span className="placement-guide-index">01</span><span className="choice-icon"><Ruler size={22} /></span><span className="placement-guide-copy"><strong>{copy("distance")}</strong><span>{copy("distanceDetail")}</span></span></li>
-                    <li><span className="placement-guide-index">02</span><span className="choice-icon"><VideoCamera size={22} /></span><span className="placement-guide-copy"><strong>{copy("fullView")}</strong><span>{copy("fullViewDetail")}</span></span></li>
-                    <li><span className="placement-guide-index">03</span><span className="choice-icon"><Sun size={22} /></span><span className="placement-guide-copy"><strong>{copy("lighting")}</strong><span>{copy("lightingDetail")}</span></span></li>
-                  </ol>
                   <div className="placement-stage">
                     <div className="placement-stage-heading"><span className="placement-stage-label">{copy("cameraPreview")}</span><span className="placement-stage-status"><i />{copy(session.cameraStatus === "ready" ? "cameraReady" : "cameraOff")}</span></div>
                     <CameraView videoRef={session.attachVideo} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} />
@@ -441,6 +440,11 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                       <div role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-[#e5908d]/25 bg-[#e5908d]/[.07] p-4 text-sm text-[#f2d2ce]"><WarningCircle size={20} className="mt-0.5 shrink-0" />{copy(session.cameraError)}</div>
                     ) : null}
                   </div>
+                  <ol className="placement-guide" aria-label={copy("placementLead")}>
+                    <li><span className="placement-guide-index">01</span><span className="choice-icon"><Ruler size={22} /></span><span className="placement-guide-copy"><strong>{copy("distance")}</strong></span></li>
+                    <li><span className="placement-guide-index">02</span><span className="choice-icon"><VideoCamera size={22} /></span><span className="placement-guide-copy"><strong>{copy("fullView")}</strong></span></li>
+                    <li><span className="placement-guide-index">03</span><span className="choice-icon"><Sun size={22} /></span><span className="placement-guide-copy"><strong>{copy("lighting")}</strong></span></li>
+                  </ol>
                 </div>
                 <div className="step-footer">
                   <button className="quiet-button" type="button" onClick={() => { session.stopCamera(); setScreen("setup"); }}><ArrowLeft size={18} /> {copy("setup")}</button>
