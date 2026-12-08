@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import {
   Armchair,
   ArrowLeft,
@@ -18,10 +17,9 @@ import {
   ChartBar,
   Ruler,
   SignOut,
+  type IconProps,
 } from "@phosphor-icons/react";
-import Collector from "@/pages/Collector";
 import AuthGate, { useAccountActions } from "@/ui/AuthGate";
-import ExpandingTabs, { type ExpandingTabItem } from "@/components/ui/expanding-tabs";
 import { useSession, type Exercise, type Light, type Mode, type Side } from "@/ui/hooks/useSession";
 import type { MessageKey as CoreMessageKey } from "@/types";
 import { t, type Language, type MessageKey as UiMessageKey } from "@/ui/i18n";
@@ -30,14 +28,64 @@ import "../styles/globals.css";
 
 type Screen = "home" | "setup" | "placement" | "calibration" | "exercise" | "summary" | "history";
 type NavigationValue = "home" | "train" | "history" | "report";
+type NavigationTab = { label: string; value: NavigationValue; icon: ComponentType<IconProps> };
 
-function navigationItems(language: Language): ExpandingTabItem[] {
+const Collector = lazy(() => import("@/pages/Collector"));
+
+function navigationItems(language: Language): NavigationTab[] {
   return [
     { label: t(language, "navHome"), value: "home", icon: House },
     { label: t(language, "navTrain"), value: "train", icon: Barbell },
     { label: t(language, "navHistory"), value: "history", icon: ClockCounterClockwise },
     { label: t(language, "navReport"), value: "report", icon: ChartBar },
   ];
+}
+
+function NavigationTabs({
+  tabs,
+  activeTab,
+  onTabChange,
+  ariaLabel,
+  className = "",
+}: {
+  tabs: NavigationTab[];
+  activeTab: NavigationValue;
+  onTabChange: (value: string) => void;
+  ariaLabel: string;
+  className?: string;
+}) {
+  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const direction = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!direction) return;
+    event.preventDefault();
+    const next = (index + direction + tabs.length) % tabs.length;
+    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role='tab']")[next]?.focus();
+    onTabChange(tabs[next].value);
+  }
+
+  return (
+    <div className={`navigation-tabs ${className}`} role="tablist" aria-label={ariaLabel}>
+      {tabs.map(({ label, value, icon: Icon }, index) => {
+        const selected = activeTab === value;
+        return (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-label={label}
+            tabIndex={selected ? 0 : -1}
+            className="navigation-tab"
+            onClick={() => onTabChange(value)}
+            onKeyDown={(event) => handleKeyDown(event, index)}
+          >
+            <Icon size={19} aria-hidden="true" />
+            <span className="navigation-tab-label">{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 function modeName(mode: Mode, language: Language) {
@@ -113,13 +161,12 @@ function Header({
         <div className="brand-name">{t(language, "appName")}</div>
       </div>
       <nav className="hidden xl:block" aria-label={`${t(language, "appName")} navigation`}>
-        <ExpandingTabs
+        <NavigationTabs
           tabs={navigationItems(language)}
           activeTab={navigation}
           onTabChange={onNavigate}
           ariaLabel={`${t(language, "appName")} navigation`}
           className="desktop-nav"
-          alwaysShowLabels
         />
       </nav>
       <div className="header-actions">
@@ -136,7 +183,7 @@ function Header({
 function MobileNavigation({ active, language, onNavigate }: { active: NavigationValue; language: Language; onNavigate: (value: string) => void }) {
   return (
     <nav className="mobile-nav" aria-label={`${t(language, "appName")} navigation`}>
-      <ExpandingTabs tabs={navigationItems(language)} activeTab={active} onTabChange={onNavigate} ariaLabel={`${t(language, "appName")} navigation`} alwaysShowLabels />
+      <NavigationTabs tabs={navigationItems(language)} activeTab={active} onTabChange={onNavigate} ariaLabel={`${t(language, "appName")} navigation`} />
     </nav>
   );
 }
@@ -242,7 +289,6 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
   const [calibrationProgress, setCalibrationProgress] = useState(0);
   const [calibrationReady, setCalibrationReady] = useState(false);
   const [creatingReport, setCreatingReport] = useState(false);
-  const reducedMotion = useReducedMotion();
   const session = useSession({ mode, exercise, side, language });
   const copy = (key: UiMessageKey) => t(language, key);
 
@@ -334,12 +380,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
       <div className="app-frame">
         <Header language={language} onLanguageChange={setLanguage} navigation={activeNavigation} onNavigate={navigate} />
         <main className="screen-wrap" key={screen}>
-          <motion.div
-            initial={reducedMotion ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeOut" }}
-            className="flex min-h-full flex-1 flex-col"
-          >
+          <div className="screen-transition flex min-h-full flex-1 flex-col">
             {screen === "home" && (
               <section className="hero-grid" aria-labelledby="welcome-title">
                 <div className="hero-copy">
@@ -563,7 +604,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                 )}
               </section>
             )}
-          </motion.div>
+          </div>
         </main>
       </div>
       <MobileNavigation active={activeNavigation} language={language} onNavigate={navigate} />
@@ -573,7 +614,13 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
 
 export default function App() {
   const [language, setLanguage] = useState<Language>("en");
-  if (window.location.pathname === "/collector") return <Collector />;
+  if (window.location.pathname === "/collector") {
+    return (
+      <Suspense fallback={<main className="grid min-h-screen place-items-center p-6 text-[#FFFEF2]">Loading collector…</main>}>
+        <Collector />
+      </Suspense>
+    );
+  }
   return (
     <AuthGate language={language} onLanguageChange={setLanguage}>
       <NeuroAlignExperience language={language} setLanguage={setLanguage} />
