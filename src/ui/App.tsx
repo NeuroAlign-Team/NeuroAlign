@@ -430,6 +430,7 @@ function CameraView({
   poseOverlayEnabled,
   onTogglePoseOverlay,
   language,
+  onSwitchCamera,
   showHud = true,
   placeholder = "viewfinder",
 }: {
@@ -440,6 +441,7 @@ function CameraView({
   poseOverlayEnabled: boolean;
   onTogglePoseOverlay: () => void;
   language: Language;
+  onSwitchCamera?: () => void;
   showHud?: boolean;
   placeholder?: "viewfinder" | "camera";
 }) {
@@ -449,6 +451,7 @@ function CameraView({
         <>
           <video ref={videoRef} className="camera-video" playsInline muted aria-label="Mirrored camera preview" />
           <canvas ref={poseCanvasRef} className="pose-overlay" data-visible={poseOverlayEnabled} aria-hidden="true" />
+          {onSwitchCamera && <button type="button" className="camera-switch" onClick={onSwitchCamera}>{t(language, "switchCamera")}</button>}
           <button
             type="button"
             className="camera-pose-toggle"
@@ -549,6 +552,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
       setPatientLoading(true);
       setPatientProfile(null);
       setCheckins([]);
+      setScreen("intake");
       setPatientError("");
       setCondition("");
       setPainToday(0);
@@ -1019,7 +1023,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                       <span className="placement-stage-label">{copy("cameraPreview")}</span>
                       <span className="placement-stage-status" data-ready={session.cameraStatus === "ready"}><i className={session.cameraStatus === "ready" ? "is-ready" : ""} />{copy(session.cameraStatus === "ready" ? "cameraReady" : "cameraOff")}</span>
                     </div>
-                    <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} placeholder="camera" />
+                    <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} onSwitchCamera={() => void session.switchCamera()} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} placeholder="camera" />
                     {session.cameraStatus === "denied" || session.cameraStatus === "missing" || session.cameraStatus === "error" ? (
                       <div role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-[#e5908d]/25 bg-[#e5908d]/[.07] p-4 text-sm text-[#f2d2ce]"><WarningCircle size={20} className="mt-0.5 shrink-0" />{copy(session.cameraError)}</div>
                     ) : null}
@@ -1085,7 +1089,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                       <span className="placement-stage-status" data-ready={session.cameraStatus === "ready"}><i className={session.cameraStatus === "ready" ? "is-ready" : ""} />{copy(session.cameraStatus === "ready" ? "cameraReady" : "cameraOff")}</span>
                     </div>
                     <div className="calibration-preview">
-                      <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} />
+                      <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} onSwitchCamera={() => void session.switchCamera()} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} />
                     </div>
                   </div>
                 </div>
@@ -1103,7 +1107,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                 {session.audioWarning && <p className="intake-stop" role="status">{copy("tamilAudioUnavailable")}</p>}
                 <div className="training-layout">
                   <div>
-                    <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} light={session.light} cameraReady={session.cameraStatus === "ready"} language={language} />
+                    <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} onSwitchCamera={() => void session.switchCamera()} light={session.light} cameraReady={session.cameraStatus === "ready"} language={language} />
                     <div className="feedback-banner mt-4" data-light={session.light} role="status" aria-live="polite">
                       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white/[.06]">
                         {session.light === "green" ? <CheckCircle size={23} weight="fill" className="text-[#79ba94]" /> : <WarningCircle size={23} weight="fill" className={session.light === "red" ? "text-[#e5908d]" : "text-[#e3b969]"} />}

@@ -680,6 +680,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .model-signal-heading { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
 .model-signal-value { color:var(--ink); font-size:15px; font-weight:800; }
 .model-signal > span:last-child { color:var(--quiet); font-size:10.5px; line-height:1.45; }
+.camera-switch { position:absolute; z-index:3; top:12px; right:12px; display:none; min-height:44px; padding:0 14px; border:1px solid rgba(255,255,255,.2); border-radius:999px; color:var(--ink); background:rgba(7,19,32,.78); font-weight:700; }
 
 @media (max-width: 640px) {
   .intake-screen { width:100%; }
@@ -688,7 +689,12 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .intake-grid { grid-template-columns:minmax(0,1fr); gap:14px; }
   .intake-actions,.session-checkin-heading { align-items:stretch; flex-direction:column; }
   .intake-actions .primary-button { width:100%; }
-  .home-baseline { align-items:flex-start; flex-direction:column; margin-top:18px; }
+  .button-row { justify-content:center; }
+  .button-row > * { margin-inline:auto; }
+  .home-baseline { width:100%; align-items:center; flex-direction:column; margin-top:18px; text-align:center; }
+  .home-baseline > div { justify-items:center; width:100%; }
+  .home-baseline > button { align-self:center; }
+  .camera-switch { display:inline-flex; align-items:center; justify-content:center; }
   .session-checkin { padding:16px; }
   .patient-dose-progress { align-items:flex-start; flex-direction:column; }
   .session-checkin-actions { display:grid; grid-template-columns:1fr 1fr; }

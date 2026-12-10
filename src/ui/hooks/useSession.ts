@@ -148,6 +148,7 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
   const lastUiUpdateAtRef = useRef(0);
   const showPoseOverlayRef = useRef(true);
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>("idle");
+  const [cameraFacingMode, setCameraFacingMode] = useState<"user" | "environment">(() => typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches ? "environment" : "user");
   const [poseOverlayEnabled, setPoseOverlayEnabled] = useState(true);
   const [cameraError, setCameraError] = useState<"cameraBlocked" | "cameraMissing" | "cameraError" | "visionError">("cameraError");
   const [visionError, setVisionError] = useState(false);
@@ -213,7 +214,7 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     else if (result === "played") setAudioWarning(false);
   }
 
-  async function startCamera(): Promise<boolean> {
+  async function startCamera(facingMode = cameraFacingMode): Promise<boolean> {
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraStatus("missing");
       setCameraError("cameraMissing");
@@ -225,10 +226,12 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
       });
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = stream;
+      const actualFacingMode = stream.getVideoTracks()[0]?.getSettings().facingMode;
+      if (actualFacingMode === "user" || actualFacingMode === "environment") setCameraFacingMode(actualFacingMode);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
@@ -249,6 +252,11 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
       }
       return false;
     }
+  }
+
+  async function switchCamera(): Promise<boolean> {
+    const nextFacingMode = cameraFacingMode === "environment" ? "user" : "environment";
+    return startCamera(nextFacingMode);
   }
 
   function startCalibration() {
@@ -655,6 +663,8 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     poseOverlayEnabled,
     togglePoseOverlay,
     cameraStatus,
+    cameraFacingMode,
+    switchCamera,
     cameraError,
     visionError,
     calibrating,
