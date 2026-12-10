@@ -554,7 +554,6 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
       setPatientLoading(true);
       setPatientProfile(null);
       setCheckins([]);
-      setScreen("intake");
       setPatientError("");
       setCondition("");
       setPainToday(0);
@@ -860,6 +859,8 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
       setCreatingReport(false);
     }
   }
+
+  if (patientLoading) return <main className="app-shell" aria-busy="true" />;
 
   return (
     <div className="app-shell">
