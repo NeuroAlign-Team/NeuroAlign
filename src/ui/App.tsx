@@ -20,6 +20,7 @@ import {
   type IconProps,
 } from "@phosphor-icons/react";
 import AuthGate, { useAccountActions } from "@/ui/AuthGate";
+import { supabase } from "@/lib/supabase";
 import { useSession, type Exercise, type Light, type Mode, type Side } from "@/ui/hooks/useSession";
 import type { MessageKey as CoreMessageKey } from "@/types";
 import { loadPatientProfile, listSessionCheckins, savePatientProfile, saveSessionCheckin, type PatientCondition, type PatientProfile, type PatientReach, type SessionCheckin } from "@/storage/patient";
@@ -514,10 +515,11 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
   const [redFlags, setRedFlags] = useState(false);
   const [intakeConsent, setIntakeConsent] = useState(false);
   const [checkinPain, setCheckinPain] = useState(0);
-  const [checkinDifficulty, setCheckinDifficulty] = useState(2);
+  const [checkinDifficulty, setCheckinDifficulty] = useState<number | "">("");
   const [checkins, setCheckins] = useState<SessionCheckin[]>([]);
   const [checkinSaved, setCheckinSaved] = useState(false);
   const [checkinError, setCheckinError] = useState(false);
+  const [checkinRequired, setCheckinRequired] = useState(false);
   const [checkinSaving, setCheckinSaving] = useState(false);
   const [mode, setMode] = useState<Mode>("stroke");
   const [exercise, setExercise] = useState<Exercise>("front_raise");
@@ -542,43 +544,81 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
 
   useEffect(() => {
     let cancelled = false;
-    void loadPatientProfile().then((saved) => {
-      if (cancelled) return;
-      setPatientProfile(saved);
-      if (saved) {
-        setCondition(saved.condition === "stroke" || saved.condition === "frozen" ? saved.condition : "");
-        setPainToday(saved.painToday);
-        setReach(saved.reach);
-        setSeated(saved.seated);
-        setTherapistRestriction(saved.therapistRestriction);
-        setClinicianCleared(saved.clinicianCleared);
-        setRedFlags(saved.redFlags);
-        setIntakeConsent(saved.consent);
-        setSide(saved.side);
-        setMode(patientMode(saved.condition));
-        if (saved.condition !== "stroke" && saved.condition !== "frozen") setScreen("intake");
-        else if (saved.baselineAngle <= 0 || !saved.baselineRecordedAt) setScreen("placement");
-      } else {
-        setScreen("intake");
-      }
-      setPatientLoading(false);
-    }).catch((error) => {
-      console.error("Unable to load the patient profile", error);
-      if (!cancelled) {
-        setPatientError(t(language, "intakeStorageError"));
-        setScreen("intake");
+    let generation = 0;
+    let loadedUserId: string | null = null;
+    const loadAccountData = async () => {
+      const run = ++generation;
+      setPatientLoading(true);
+      setPatientProfile(null);
+      setCheckins([]);
+      setScreen("intake");
+      setPatientError("");
+      setCondition("");
+      setPainToday(0);
+      setReach("");
+      setSeated(true);
+      setTherapistRestriction(false);
+      setClinicianCleared(false);
+      setRedFlags(false);
+      setIntakeConsent(false);
+      setSide("");
+      setMode("stroke");
+      setExercise("front_raise");
+      try {
+        if (!supabase) throw new Error("Supabase is not configured.");
+        const { data: { session: accountSession }, error: sessionError } = await supabase!.auth.getSession();
+        if (sessionError) throw sessionError;
+        const userId = accountSession?.user.id ?? null;
+        if (cancelled || run !== generation) return;
+        loadedUserId = userId;
+        if (!userId) {
+          setScreen("intake");
+          setPatientLoading(false);
+          return;
+        }
+        const saved = await loadPatientProfile();
+        const savedCheckins = saved ? await listSessionCheckins() : [];
+        if (cancelled || run !== generation) return;
+        setPatientProfile(saved);
+        setCheckins(savedCheckins);
+        if (saved) {
+          setCondition(saved.condition === "stroke" || saved.condition === "frozen" ? saved.condition : "");
+          setPainToday(saved.painToday);
+          setReach(saved.reach);
+          setSeated(saved.seated);
+          setTherapistRestriction(saved.therapistRestriction);
+          setClinicianCleared(saved.clinicianCleared);
+          setRedFlags(saved.redFlags);
+          setIntakeConsent(saved.consent);
+          setSide(saved.side);
+          setMode(patientMode(saved.condition));
+          if (saved.condition !== "stroke" && saved.condition !== "frozen") setScreen("intake");
+          else if (saved.baselineAngle <= 0 || !saved.baselineRecordedAt) setScreen("placement");
+        } else {
+          setScreen("intake");
+        }
         setPatientLoading(false);
+      } catch (error) {
+        console.error("Unable to load the patient profile", error);
+        if (!cancelled && run === generation) {
+          setPatientProfile(null);
+          setCheckins([]);
+          setPatientError(t(language, "intakeStorageError"));
+          setScreen("intake");
+          setPatientLoading(false);
+        }
       }
-    });
-    return () => { cancelled = true; };
+    };
+    void loadAccountData();
+    const subscription = supabase?.auth.onAuthStateChange((event, authSession) => {
+      const nextUserId = authSession?.user.id ?? null;
+      if ((event === "SIGNED_IN" || event === "SIGNED_OUT") && nextUserId !== loadedUserId) {
+        // Supabase auth callbacks must return before starting another Supabase request.
+        window.setTimeout(() => { if (!cancelled) void loadAccountData(); }, 0);
+      }
+    }).data.subscription;
+    return () => { cancelled = true; subscription?.unsubscribe(); };
   }, []);
-
-  useEffect(() => {
-    if (!patientProfile) return;
-    let cancelled = false;
-    void listSessionCheckins().then((saved) => { if (!cancelled) setCheckins(saved); }).catch(() => { /* trend remains unavailable until storage is configured */ });
-    return () => { cancelled = true; };
-  }, [patientProfile]);
 
   useEffect(() => {
     if (!patientProfile || !side || (patientProfile.baselineRecordedAt && patientProfile.side === side) || !session.reachReady || session.measuredReach <= 0) return;
@@ -634,9 +674,10 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
   }
 
   async function saveCheckin() {
-    if (!session.summary || checkinSaving) return;
+    if (!session.summary || checkinSaving || checkinDifficulty === "") return;
     setCheckinSaving(true);
     setCheckinError(false);
+    setCheckinRequired(false);
     try {
       await saveSession(session.summary);
       const checkinSide = side || patientProfile?.side || "right";
@@ -678,8 +719,9 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
     if (!session.doseComplete) return;
     setCheckinSaved(false);
     setCheckinError(false);
+    setCheckinRequired(false);
     setCheckinPain(patientProfile?.painToday ?? 0);
-    setCheckinDifficulty(2);
+    setCheckinDifficulty("");
     session.finishSession();
     setScreen("summary");
   }, [session.doseComplete]);
@@ -694,6 +736,10 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
 
   function navigate(value: string) {
     const next = value as NavigationValue;
+    if (screen === "summary" && session.summary && !checkinSaved) {
+      setCheckinRequired(true);
+      return;
+    }
     if (!patientProfile) {
       if (next === "home") setScreen("home");
       else if (next === "history") setScreen("history");
@@ -714,6 +760,10 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
   }
 
   function beginSetup() {
+    if (screen === "summary" && session.summary && !checkinSaved) {
+      setCheckinRequired(true);
+      return;
+    }
     if (!patientProfile || patientStopReason(patientProfile, language)) { setScreen("intake"); return; }
     void unlockAudio();
     setScreen("setup");
@@ -722,8 +772,9 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
   function finishSession() {
     setCheckinSaved(false);
     setCheckinError(false);
+    setCheckinRequired(false);
     setCheckinPain(patientProfile?.painToday ?? 0);
-    setCheckinDifficulty(2);
+    setCheckinDifficulty("");
     session.finishSession();
     setScreen("summary");
   }
@@ -773,6 +824,32 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
     } catch (error) {
       console.error("Unable to create the session report", error);
       window.alert("The report could not be created. Please try again.");
+    } finally {
+      setCreatingReport(false);
+    }
+  }
+
+  async function downloadProgressPdf() {
+    if (!patientProfile || creatingReport) return;
+    setCreatingReport(true);
+    try {
+      const { buildProgressReport } = await import("@/report/pdf");
+      const entries = comparableSessions.map(({ session: item, checkin }) => ({ session: item, checkin }));
+      const trend = trendKey === "trendImproving" ? "improving"
+        : trendKey === "trendHarder" ? "declining"
+          : trendKey === "trendSteady" ? "steady" : "insufficient";
+      const blob = await buildProgressReport({ profile: patientProfile, entries, plan: session.patientPlan, trend });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `neuroalign-progress-${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      console.error("Unable to create the progress report", error);
+      window.alert("The progress summary could not be created. Please try again.");
     } finally {
       setCreatingReport(false);
     }
@@ -1022,6 +1099,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                   <div><div className="eyebrow">{practiceLabel(mode, patientProfile?.seated ?? true, language)} · {exerciseName(exercise, language)}</div><h1 className="screen-heading mb-0" id="exercise-title">{copy("exerciseTitle")}</h1></div>
                   <span className="pill"><span className="status-dot" /> {copy("cameraOn")}</span>
                 </div>
+                {session.audioWarning && <p className="intake-stop" role="status">{copy("tamilAudioUnavailable")}</p>}
                 <div className="training-layout">
                   <div>
                     <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} light={session.light} cameraReady={session.cameraStatus === "ready"} language={language} />
@@ -1072,12 +1150,13 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                   <div className="session-checkin-heading"><strong>{copy("checkinTitle")}</strong><span className="quiet intake-disclaimer">{copy("reportNotice")}</span></div>
                   <div className="intake-grid">
                     <label className="intake-field"><span>{copy("painAfter")} · {checkinPain}/10</span><input className="intake-range" type="range" min="0" max="10" step="1" value={checkinPain} onChange={(event) => setCheckinPain(Number(event.target.value))} /><span className="intake-range-labels"><span>0</span><span>10</span></span></label>
-                    <label className="intake-field"><span>{copy("difficultyAfter")}</span><ThemeSelect value={String(checkinDifficulty)} ariaLabel={copy("difficultyAfter")} onChange={(value) => setCheckinDifficulty(Number(value))} options={[
+                    <label className="intake-field"><span>{copy("difficultyAfter")}</span><ThemeSelect value={String(checkinDifficulty)} ariaLabel={copy("difficultyAfter")} placeholder={copy("chooseDifficulty")} onChange={(value) => setCheckinDifficulty(Number(value))} options={[
                       { value: "1", label: copy("difficultyEasy") }, { value: "2", label: copy("difficultyOkay") }, { value: "4", label: copy("difficultyHard") },
                     ]} /></label>
                   </div>
                   {checkinError && <p className="intake-stop" role="alert">{copy("intakeStorageError")}</p>}
-                  <div className="button-row session-checkin-actions"><button className="quiet-button" type="button" onClick={() => setCheckinSaved(true)}>{copy("skipCheckin")}</button><button className="primary-button" type="button" onClick={() => void saveCheckin()} disabled={checkinSaving}>{checkinSaving ? copy("intakeSaving") : copy("saveCheckin")} <ArrowRight size={18} /></button></div>
+                  {checkinRequired && <p className="intake-stop" role="alert">{copy("checkinRequired")}</p>}
+                  <div className="button-row session-checkin-actions"><button className="primary-button" type="button" onClick={() => void saveCheckin()} disabled={checkinSaving || checkinDifficulty === ""}>{checkinSaving ? copy("intakeSaving") : copy("saveCheckin")} <ArrowRight size={18} /></button></div>
                 </div> : <p className="checkin-saved" role="status">{copy("checkinSaved")}</p>}
                 {session.historySyncError && <p className="intake-stop" role="status">{copy("historySyncWarning")}</p>}
                 <div className="summary-grid">
@@ -1087,7 +1166,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
                   <div className="surface summary-card"><div className="metric-label">{copy("bestAngle")}</div><div className="metric-value">{session.summary.maxPainFreeAngle}°</div></div>
                 </div>
                 <div className="section-gap"><LeanChart values={session.leanHistory} label={copy("lean")} /></div>
-                <div className="step-footer print:hidden"><span className="quiet text-sm">{new Date(session.summary.startedAt).toLocaleString(language === "ta" ? "ta-IN" : "en-IN")} · {copy("reportNotice")}</span><div className="button-row"><button className="secondary-button" type="button" onClick={() => void downloadPdf()} disabled={creatingReport}><DownloadSimple size={19} /> {creatingReport ? (language === "ta" ? "தயாராகிறது…" : "Preparing…") : copy("downloadReport")}</button><button className="primary-button" type="button" onClick={() => { session.resetSession(); beginSetup(); }}>{copy("newSession")} <ArrowRight size={19} /></button></div></div>
+                <div className="step-footer print:hidden"><span className="quiet text-sm">{new Date(session.summary.startedAt).toLocaleString(language === "ta" ? "ta-IN" : "en-IN")} · {copy("reportNotice")}</span><div className="button-row"><button className="secondary-button" type="button" onClick={() => void downloadPdf()} disabled={creatingReport}><DownloadSimple size={19} /> {creatingReport ? (language === "ta" ? "தயாராகிறது…" : "Preparing…") : copy("downloadReport")}</button><button className="primary-button" type="button" disabled={!checkinSaved} onClick={() => { session.resetSession(); beginSetup(); }}>{copy("newSession")} <ArrowRight size={19} /></button></div></div>
               </section>
             )}
 
@@ -1098,6 +1177,7 @@ function NeuroAlignExperience({ language, setLanguage }: { language: Language; s
             {screen === "history" && (
               <section className="flex flex-1 flex-col" aria-labelledby="history-title">
                 <ScreenHeading id="history-title" eyebrow={copy("navHistory")} title={copy("historyTitle")} description={copy("historyLead")} />
+                {patientProfile && <div className="history-toolbar print:hidden"><button className="secondary-button" type="button" onClick={() => void downloadProgressPdf()} disabled={creatingReport}><DownloadSimple size={18} /> {creatingReport ? (language === "ta" ? "தயாராகிறது…" : "Preparing…") : copy("downloadProgress")}</button></div>}
                 {session.historySyncError && <p className="intake-stop" role="status">{copy("historySyncWarning")}</p>}
                 <div className="surface history-trend">
                   <div><span className="eyebrow">{copy("trendTitle")}</span><strong>{copy(trendKey)}</strong><p>{copy("trendNote")}</p></div>

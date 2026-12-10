@@ -10,6 +10,7 @@ import { playCue } from "../audio";
 import type { Language } from "../i18n";
 import { listSessions, saveSession } from "../../storage/history";
 import type { PatientProfile, SessionCheckin } from "../../storage/patient";
+import { supabase } from "../../lib/supabase";
 import { makePatientPlan } from "../patientPlan";
 
 export type CameraStatus = "idle" | "requesting" | "ready" | "denied" | "missing" | "error";
@@ -81,9 +82,10 @@ function drawPoseOverlay(canvas: HTMLCanvasElement | null, video: HTMLVideoEleme
   context.restore();
 }
 
-function readHistory(): SessionSummary[] {
+function readHistory(key: string | null): SessionSummary[] {
+  if (!key) return [];
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
     return Array.isArray(value) ? (value as SessionSummary[]) : [];
   } catch {
     return [];
@@ -102,6 +104,7 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
   const summaryRef = useRef<SessionSummary | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const sessionGenerationRef = useRef(0);
+  const historyKeyRef = useRef<string | null>(null);
   const reachStartedAtRef = useRef(0);
   const reachMaxAngleRef = useRef(0);
   const movementStartRef = useRef<{ x: number; y: number; shoulderWidth: number; outwardSign: number } | null>(null);
@@ -144,7 +147,8 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
   const [reps, setReps] = useState<RepEvent[]>([]);
   const [leanHistory, setLeanHistory] = useState<number[]>([]);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
-  const [history, setHistory] = useState<SessionSummary[]>(() => readHistory());
+  const [history, setHistory] = useState<SessionSummary[]>([]);
+  const [audioWarning, setAudioWarning] = useState(false);
   const patientPlan = useMemo(() => makePatientPlan({
     profile: config.patientProfile ?? null,
     measuredReach: measuredReach || config.baselineAngle || 0,
@@ -172,6 +176,12 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
       return !enabled;
     });
   }, []);
+
+  async function playFeedbackCue(key: MessageKey) {
+    const result = await playCue(config.language, key);
+    if (config.language === "ta" && result === "unavailable") setAudioWarning(true);
+    else if (result === "played") setAudioWarning(false);
+  }
 
   async function startCamera(): Promise<boolean> {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -267,8 +277,9 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     const updatedSummary = { ...currentSummary, reps: currentSummary.reps.map((item) => item.index === rep.index ? labeledRep : item) };
     summaryRef.current = updatedSummary;
     setSummary(updatedSummary);
-    const updatedHistory = readHistory().map((item) => item.id === updatedSummary.id ? updatedSummary : item);
-    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(updatedHistory)); } catch { /* keep in-memory history */ }
+    const historyKey = historyKeyRef.current;
+    const updatedHistory = readHistory(historyKey).map((item) => item.id === updatedSummary.id ? updatedSummary : item);
+    try { if (historyKey) localStorage.setItem(historyKey, JSON.stringify(updatedHistory)); } catch { /* keep in-memory history */ }
     setHistory((items) => items.map((item) => item.id === updatedSummary.id ? updatedSummary : item));
     void saveSession(updatedSummary).catch(() => setHistorySyncError(true));
   }
@@ -288,7 +299,7 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
       }).catch(() => setModelStatus("unavailable"));
       if (!rep.valid) {
         setBlockedReps((count) => count + 1);
-        void playCue(config.language, "rep_blocked");
+        void playFeedbackCue("rep_blocked");
         return;
       }
       setTrueReps((count) => count + 1);
@@ -310,7 +321,7 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
         repsInSetRef.current = nextRepCount;
         setRepsInSet(nextRepCount);
       }
-      void playCue(config.language, "rep_counted");
+      void playFeedbackCue("rep_counted");
     });
   }
 
@@ -375,9 +386,10 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     setSummary(nextSummary);
     summaryRef.current = nextSummary;
     sessionIdRef.current = nextSummary.id;
-    const updatedHistory = [nextSummary, ...readHistory()].slice(0, 30);
+    const historyKey = historyKeyRef.current;
+    const updatedHistory = [nextSummary, ...readHistory(historyKey)].slice(0, 30);
     try {
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(updatedHistory));
+      if (historyKey) localStorage.setItem(historyKey, JSON.stringify(updatedHistory));
     } catch {
       // Keep the in-memory summary available if local storage is unavailable.
     }
@@ -412,17 +424,44 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
 
   useEffect(() => {
     let cancelled = false;
-    void listSessions().then((saved) => {
-      if (cancelled) return;
-      const local = readHistory();
-      const byId = new Map([...saved, ...local].map((item) => [item.id, item]));
-      const merged = [...byId.values()].sort((a, b) => b.startedAt - a.startedAt).slice(0, 100);
-      setHistory(merged);
-      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(merged.slice(0, 30))); } catch { /* session remains available in state */ }
-    }).catch(() => {
-      // Keep the local history available when account storage is not configured.
-    });
-    return () => { cancelled = true; };
+    let generation = 0;
+    const loadAccountHistory = async () => {
+      const run = ++generation;
+      if (!supabase) {
+        historyKeyRef.current = null;
+        setHistory([]);
+        return;
+      }
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        const userId = data.session?.user.id;
+        const key = userId ? `${HISTORY_KEY}.${userId}` : null;
+        historyKeyRef.current = key;
+        if (!userId) {
+          setHistory([]);
+          return;
+        }
+        const local = readHistory(key);
+        const saved = await listSessions();
+        if (cancelled || run !== generation) return;
+        const byId = new Map([...saved, ...local].map((item) => [item.id, item]));
+        const merged = [...byId.values()].sort((a, b) => b.startedAt - a.startedAt).slice(0, 100);
+        setHistory(merged);
+        try { localStorage.setItem(key!, JSON.stringify(merged.slice(0, 30))); } catch { /* session remains available in state */ }
+      } catch {
+        if (!cancelled && run === generation) setHistory(readHistory(historyKeyRef.current));
+      }
+    };
+    void loadAccountHistory();
+    const subscription = supabase?.auth.onAuthStateChange(() => {
+      // Defer Supabase calls until after its auth callback returns.
+      window.setTimeout(() => { void loadAccountHistory(); }, 0);
+    }).data.subscription;
+    return () => {
+      cancelled = true;
+      subscription?.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -516,7 +555,7 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
               if (update.message) {
                 setMessage(update.message);
                 if (!(["rep_counted", "rep_blocked"] as MessageKey[]).includes(update.message)) {
-                  void playCue(config.language, update.message);
+                  void playFeedbackCue(update.message);
                 }
               }
               if (timestamp - lastUiUpdateAtRef.current >= 120) {
@@ -586,6 +625,7 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     reachReady,
     exerciseMismatch,
     patientPlan,
+    audioWarning,
     completedSets,
     repsInSet,
     restSecondsLeft,
