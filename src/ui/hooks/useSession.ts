@@ -5,7 +5,7 @@ import { computeFeatures } from "../../core/features";
 import { summarizeReps } from "../../core/summary";
 import { PRESETS } from "../../core/thresholds";
 import { RepTracker } from "../../core/stateMachine";
-import { playCue } from "../audio";
+import { playCue, type CueKey } from "../audio";
 import type { Language } from "../i18n";
 import { listSessions, saveSession } from "../../storage/history";
 import type { PatientProfile, SessionCheckin } from "../../storage/patient";
@@ -352,11 +352,15 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
     });
   }, []);
 
-  const playFeedbackCue = useCallback(async (key: MessageKey) => {
+  const playFeedbackCue = useCallback(async (key: CueKey) => {
     const result = await playCue(configRef.current.language, key);
     if (configRef.current.language === "ta" && result === "unavailable") setAudioWarning(true);
     else if (result === "played") setAudioWarning(false);
   }, []);
+
+  useEffect(() => {
+    if (config.language !== "ta") setAudioWarning(false);
+  }, [config.language]);
 
   const preloadPose = useCallback(() => {
     if (!posePromiseRef.current) {
@@ -851,6 +855,7 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
               if (raisingWrongHand) {
                 wrongHandUntilRef.current = Date.now() + 2_500;
                 setWrongHand(otherSide === "left" ? "left_for_right" : "right_for_left");
+                void playFeedbackCue(otherSide === "left" ? "wrong_hand_left" : "wrong_hand_right");
               } else if (Date.now() >= wrongHandUntilRef.current || (features.visible && features.armAngle > Math.max(resetAngleRef.current + 6, 26))) {
                 wrongHandUntilRef.current = 0;
                 setWrongHand((current) => current ? null : current);
@@ -862,15 +867,17 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
                   attemptMismatchRef.current = true;
                   mismatchUntilRef.current = Date.now() + 2_500;
                   setExerciseMismatch(true);
+                  void playFeedbackCue(activeExercise === "front_raise" ? "wrong_side_movement" : "wrong_front_movement");
                 }
               }
 
               const update = trackerRef.current.update(features);
               if (update.message) {
                 setMessage(update.message);
-                if (update.message === "rep_counted" || update.message === "rep_blocked" || update.message === "lift_higher") {
+                if (update.message === "rep_counted" || update.message === "rep_blocked") {
                   lastRepCueUntilRef.current = Date.now() + REP_TOAST_MS;
                 } else {
+                  if (update.message === "lift_higher") lastRepCueUntilRef.current = Date.now() + REP_TOAST_MS;
                   void playFeedbackCue(update.message);
                 }
               } else if (update.light === "green" && Date.now() >= lastRepCueUntilRef.current) {

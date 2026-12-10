@@ -2,7 +2,12 @@ import type { MessageKey as CoreMessageKey } from "../types";
 import type { Language, MessageKey as UiMessageKey } from "./i18n";
 import { t } from "./i18n";
 
-export type CueKey = CoreMessageKey;
+export type CueKey =
+  | CoreMessageKey
+  | "wrong_side_movement"
+  | "wrong_front_movement"
+  | "wrong_hand_left"
+  | "wrong_hand_right";
 
 const cueText: Record<CueKey, UiMessageKey> = {
   good_form: "goodForm",
@@ -14,23 +19,62 @@ const cueText: Record<CueKey, UiMessageKey> = {
   rep_counted: "goodForm",
   rep_blocked: "repBlocked",
   move_into_view: "moveIntoView",
+  wrong_side_movement: "wrongSideMovement",
+  wrong_front_movement: "wrongFrontMovement",
+  wrong_hand_left: "wrongHandLeft",
+  wrong_hand_right: "wrongHandRight",
 };
 
 const lastCueAt = new Map<CueKey, number>();
 let lastSpokenAt = 0;
 let audioUnlocked = false;
-let voiceListPromise: Promise<SpeechSynthesisVoice[]> | null = null;
+let sharedAudioContext: AudioContext | null = null;
 
 export function isAudioUnlocked(): boolean {
   return audioUnlocked;
 }
 
-/** Call from a user gesture so mobile browsers can play later cues. */
+function ensureAudioContext(): AudioContext | null {
+  if (typeof window === "undefined" || !window.AudioContext) return null;
+  if (!sharedAudioContext || sharedAudioContext.state === "closed") {
+    sharedAudioContext = new window.AudioContext();
+  }
+  return sharedAudioContext;
+}
+
+/** Play an instant non-blocking acoustic chime fallback when a device lacks spoken Tamil TTS. */
+function playFallbackTone(key: CueKey): void {
+  try {
+    const context = ensureAudioContext();
+    if (!context || context.state !== "running") return;
+    const now = context.currentTime;
+    const isPositive = key === "rep_counted" || key === "good_form";
+    const isAlert = key === "rep_blocked" || key.startsWith("wrong_");
+    const notes = isPositive ? [523.25, 659.25] : isAlert ? [330, 247] : [440];
+    notes.forEach((freq, index) => {
+      const osc = context.createOscillator();
+      const gain = context.createGain();
+      const start = now + index * 0.11;
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.08, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.14);
+      osc.connect(gain);
+      gain.connect(context.destination);
+      osc.start(start);
+      osc.stop(start + 0.15);
+    });
+  } catch {
+    // Ignore Web Audio errors on restricted devices.
+  }
+}
+
+/** Call from a user gesture so mobile and desktop browsers unlock audio and warm up speech voices. */
 export async function unlockAudio(): Promise<void> {
   try {
-    const AudioContextClass = window.AudioContext;
-    if (AudioContextClass) {
-      const context = new AudioContextClass();
+    const context = ensureAudioContext();
+    if (context) {
       await context.resume();
       const oscillator = context.createOscillator();
       const gain = context.createGain();
@@ -39,7 +83,9 @@ export async function unlockAudio(): Promise<void> {
       gain.connect(context.destination);
       oscillator.start();
       oscillator.stop(context.currentTime + 0.01);
-      window.setTimeout(() => void context.close(), 80);
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
     }
     audioUnlocked = true;
   } catch {
@@ -47,33 +93,54 @@ export async function unlockAudio(): Promise<void> {
   }
 }
 
-function loadVoices(): Promise<SpeechSynthesisVoice[]> {
-  if (!("speechSynthesis" in window)) return Promise.resolve([]);
+function hasPrefixVoice(voices: SpeechSynthesisVoice[], prefix: "en" | "ta"): boolean {
+  return voices.some((voice) => voice.lang.toLowerCase().startsWith(prefix));
+}
+
+function loadVoicesForPrefix(prefix: "en" | "ta"): Promise<SpeechSynthesisVoice[]> {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return Promise.resolve([]);
   const speech = window.speechSynthesis;
   const available = speech.getVoices();
-  if (available.length) return Promise.resolve(available);
-  voiceListPromise ??= new Promise<SpeechSynthesisVoice[]>((resolve) => {
+  // Wait for async voiceschanged if only other-language local voices loaded synchronously.
+  if (hasPrefixVoice(available, prefix)) return Promise.resolve(available);
+  return new Promise<SpeechSynthesisVoice[]>((resolve) => {
     let settled = false;
     const finish = () => {
       if (settled) return;
       settled = true;
-      speech.removeEventListener("voiceschanged", finish);
+      window.clearTimeout(timer);
+      speech.removeEventListener("voiceschanged", onChanged);
       resolve(speech.getVoices());
     };
-    speech.addEventListener("voiceschanged", finish, { once: true });
-    window.setTimeout(finish, 1200);
-  }).finally(() => { voiceListPromise = null; });
-  return voiceListPromise!;
+    const onChanged = () => {
+      if (hasPrefixVoice(speech.getVoices(), prefix)) finish();
+    };
+    const timer = window.setTimeout(finish, 1200);
+    speech.addEventListener("voiceschanged", onChanged);
+  });
+}
+
+function pickVoice(voices: SpeechSynthesisVoice[], language: Language): SpeechSynthesisVoice | undefined {
+  if (language === "ta") {
+    const taVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("ta"));
+    return taVoices.find((v) => v.lang.toLowerCase() === "ta-in") ?? taVoices[0];
+  }
+  const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("en"));
+  return enVoices.find((v) => v.lang.toLowerCase() === "en-in")
+    ?? enVoices.find((v) => v.lang.toLowerCase().startsWith("en-us") || v.lang.toLowerCase().startsWith("en-gb"))
+    ?? enVoices[0];
 }
 
 async function speakCue(language: Language, key: CueKey): Promise<boolean> {
-  if (!("speechSynthesis" in window)) return false;
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return false;
   const speech = window.speechSynthesis;
-  const voices = await loadVoices();
   const prefix = language === "ta" ? "ta" : "en";
-  const voice = voices.find((candidate) => candidate.lang.toLowerCase().startsWith(prefix));
-  // Tamil without a matching voice is often rendered as unintelligible English; report it instead of silently pretending it played.
-  if (!voice) return false;
+  const voices = await loadVoicesForPrefix(prefix);
+  const voice = pickVoice(voices, language);
+  if (!voice) {
+    playFallbackTone(key);
+    return false;
+  }
 
   return new Promise((resolve) => {
     let settled = false;
@@ -84,24 +151,32 @@ async function speakCue(language: Language, key: CueKey): Promise<boolean> {
       resolve(value);
     };
     const timer = window.setTimeout(() => settle(false), 2500);
+    if (speech.paused) speech.resume();
+    if (speech.speaking || speech.pending) speech.cancel();
+
     const utterance = new SpeechSynthesisUtterance(t(language, cueText[key]));
-    utterance.lang = language === "ta" ? "ta-IN" : "en-IN";
+    utterance.lang = voice.lang || (language === "ta" ? "ta-IN" : "en-IN");
     utterance.voice = voice;
+    utterance.rate = 0.96;
     utterance.onstart = () => settle(true);
     utterance.onerror = () => settle(false);
     speech.speak(utterance);
   });
 }
 
-/** Speaks a movement or form cue using the browser speech synthesizer. */
+/** Speaks a movement or form cue in English or Tamil using the browser speech synthesizer. */
 export async function playCue(language: Language, key: CueKey): Promise<"played" | "unavailable" | "suppressed"> {
   if (!audioUnlocked || typeof window === "undefined") return "unavailable";
   const now = Date.now();
-  if (now - lastSpokenAt < 4_000 || now - (lastCueAt.get(key) ?? 0) < 8_000) return "suppressed";
+  if (now - lastSpokenAt < 3_500 || now - (lastCueAt.get(key) ?? 0) < 7_000) return "suppressed";
 
   const played = await speakCue(language, key);
-  if (!played) return "unavailable";
   const spokenAt = Date.now();
+  if (!played) {
+    lastSpokenAt = spokenAt;
+    lastCueAt.set(key, spokenAt);
+    return "unavailable";
+  }
   lastSpokenAt = spokenAt;
   lastCueAt.set(key, spokenAt);
   return "played";
