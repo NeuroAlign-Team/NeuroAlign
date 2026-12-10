@@ -9,6 +9,8 @@ const LEFT_EAR = 7;
 const RIGHT_EAR = 8;
 const LEFT_WRIST = 15;
 const RIGHT_WRIST = 16;
+const LEFT_ELBOW = 13;
+const RIGHT_ELBOW = 14;
 const LEFT_HIP = 23;
 const RIGHT_HIP = 24;
 
@@ -46,27 +48,28 @@ export function computeFeatures(_f: PoseFrame, _cal: Calibration): FrameFeatures
   const activeShoulderIndex = cal.side === 'left' ? LEFT_SHOULDER : RIGHT_SHOULDER;
   const activeEarIndex = cal.side === 'left' ? LEFT_EAR : RIGHT_EAR;
   const activeWristIndex = cal.side === 'left' ? LEFT_WRIST : RIGHT_WRIST;
+  const activeElbowIndex = cal.side === 'left' ? LEFT_ELBOW : RIGHT_ELBOW;
   const activeShoulder = imageLandmark(f, activeShoulderIndex);
   const activeEar = imageLandmark(f, activeEarIndex);
   const activeWrist = f.image[activeWristIndex];
+  const activeElbow = imageLandmark(f, activeElbowIndex);
   const leftHip = imageLandmark(f, LEFT_HIP);
   const rightHip = imageLandmark(f, RIGHT_HIP);
   const leftHipWorld = f.world[LEFT_HIP];
   const rightHipWorld = f.world[RIGHT_HIP];
   const activeShoulderWorld = f.world[activeShoulderIndex];
   const activeWristWorld = f.world[activeWristIndex];
-  const activeEarWorld = f.world[cal.side === 'left' ? LEFT_EAR : RIGHT_EAR];
+  const activeElbowWorld = f.world[activeElbowIndex];
 
   const hipsFallback = !validLandmark(leftHip) || !validLandmark(rightHip);
   const fallbackEarsVisible = validLandmark(leftEar) && validLandmark(rightEar);
   const requiredVisible = cal.ok && validLandmark(leftShoulder) && validLandmark(rightShoulder) &&
-    validLandmark(activeShoulder) && validLandmark(activeEar) && validLandmark(activeWrist) &&
+    validLandmark(activeShoulder) && validLandmark(activeEar) && validLandmark(activeElbow) && validLandmark(activeWrist) &&
     (hipsFallback ? fallbackEarsVisible : true);
-  const finiteWorld = (point: typeof activeShoulderWorld) =>
-    !!point && Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z);
   const activeHipWorld = cal.side === 'left' ? leftHipWorld : rightHipWorld;
-  const torsoAnchorWorld = finiteWorld(activeHipWorld) ? activeHipWorld : activeEarWorld;
-  const worldUsable = finiteWorld(activeShoulderWorld) && finiteWorld(activeWristWorld) && finiteWorld(torsoAnchorWorld);
+  const worldUsable = validLandmark(activeShoulderWorld) && validLandmark(activeWristWorld) &&
+    validLandmark(activeElbowWorld) && validLandmark(activeHipWorld) && validLandmark(leftHipWorld) &&
+    validLandmark(rightHipWorld) && validLandmark(f.world[LEFT_SHOULDER]) && validLandmark(f.world[RIGHT_SHOULDER]);
   const visible = requiredVisible && worldUsable && cal.shoulderWidth > 0 && cal.torsoLen > 0 && cal.earShoulder0 > 0;
 
   let trunkLean = 0;
@@ -98,9 +101,27 @@ export function computeFeatures(_f: PoseFrame, _cal: Calibration): FrameFeatures
     shrugPct = (cal.earShoulder0 - earShoulderRatio) / cal.earShoulder0 * 100;
   }
 
-  if (worldUsable && activeShoulderWorld && activeWristWorld && torsoAnchorWorld) {
-    const torso = { x: torsoAnchorWorld.x - activeShoulderWorld.x, y: torsoAnchorWorld.y - activeShoulderWorld.y, z: torsoAnchorWorld.z - activeShoulderWorld.z };
-    const arm = { x: activeWristWorld.x - activeShoulderWorld.x, y: activeWristWorld.y - activeShoulderWorld.y, z: activeWristWorld.z - activeShoulderWorld.z };
+  if (worldUsable && activeShoulderWorld && activeElbowWorld && leftHipWorld && rightHipWorld) {
+    const leftShoulderWorld = f.world[LEFT_SHOULDER];
+    const rightShoulderWorld = f.world[RIGHT_SHOULDER];
+    if (!leftShoulderWorld || !rightShoulderWorld) return { ...smooth(previousByCalibration.get(cal), {
+      t: f.t, trunkLean, shoulderTilt, shrugPct, torsoRatio, armAngle, visible: false, hipsFallback,
+    }), visible: false };
+    // Shoulder flexion/abduction is the upper-arm vector (shoulder to elbow)
+    // relative to the torso axis. Wrist position would change the result when
+    // the patient bends their elbow. Midpoints reduce sensitivity to torso tilt.
+    const shoulderMid = {
+      x: (leftShoulderWorld.x + rightShoulderWorld.x) / 2,
+      y: (leftShoulderWorld.y + rightShoulderWorld.y) / 2,
+      z: (leftShoulderWorld.z + rightShoulderWorld.z) / 2,
+    };
+    const hipMid = {
+      x: (leftHipWorld.x + rightHipWorld.x) / 2,
+      y: (leftHipWorld.y + rightHipWorld.y) / 2,
+      z: (leftHipWorld.z + rightHipWorld.z) / 2,
+    };
+    const torso = { x: hipMid.x - shoulderMid.x, y: hipMid.y - shoulderMid.y, z: hipMid.z - shoulderMid.z };
+    const arm = { x: activeElbowWorld.x - activeShoulderWorld.x, y: activeElbowWorld.y - activeShoulderWorld.y, z: activeElbowWorld.z - activeShoulderWorld.z };
     const denominator = Math.hypot(torso.x, torso.y, torso.z) * Math.hypot(arm.x, arm.y, arm.z);
     if (denominator > 0) {
       const cosine = Math.max(-1, Math.min(1, (torso.x * arm.x + torso.y * arm.y + torso.z * arm.z) / denominator));

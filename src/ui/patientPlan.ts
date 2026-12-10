@@ -43,11 +43,9 @@ export function makePatientPlan(input: {
     .filter((item): item is { session: SessionSummary; checkin: SessionCheckin } => Boolean(item.checkin))
     .sort((a, b) => b.session.startedAt - a.session.startedAt)
     .slice(0, 3);
-  const verifiedHistoricalReach = checked
-    .filter(({ session, checkin }) => session.formScore >= 80 && checkin.painAfter < 4 && checkin.difficulty <= 2)
-    .reduce((best, { session }) => Math.max(best, session.maxPainFreeAngle), 0);
-  const observedReach = Math.max(input.measuredReach, profile.baselineAngle, verifiedHistoricalReach);
-  const maxReach = Math.max(0, Math.min(reportedCap, observedReach));
+  // The baseline and historical best are reference points, not today's capacity.
+  // Use the fresh camera assessment so a lower reach can reduce the plan immediately.
+  const maxReach = Math.max(0, Math.min(reportedCap, input.measuredReach));
   if (maxReach <= 0 || profile.redFlags || profile.therapistRestriction || profile.painToday >= 7 || (profile.condition !== "stroke" && profile.condition !== "frozen")) {
     return { status: "paused", level: 1, exercises: ["front_raise"], maxReach, targetAngle: 0, reps: 0, sets: 0, restSeconds: 0, adjustment: profile.painToday >= 7 ? "pain" : "hold" };
   }
@@ -110,5 +108,9 @@ export function makePatientPlan(input: {
     }
   }
 
-  return { status: "ready", level, exercises, maxReach, targetAngle: Math.max(15, Math.min(maxReach, targetAngle)), reps, sets, restSeconds: 45, adjustment };
+  // Low-range patients need a reachable target; never force a 15° minimum when
+  // today's measured comfortable range is smaller than that.
+  const minimumTarget = Math.min(5, maxReach);
+  const safeTargetAngle = Math.min(maxReach, Math.max(minimumTarget, targetAngle));
+  return { status: "ready", level, exercises, maxReach, targetAngle: safeTargetAngle, reps, sets, restSeconds: 45, adjustment };
 }

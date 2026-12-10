@@ -21,12 +21,14 @@ const preset = (
 
 export const PRESETS: Record<Mode, Record<Exercise, Thresholds>> = {
   stroke: {
-    front_raise: preset(6, 10, 8, 14, 60),
-    side_raise: preset(6, 10, 8, 14, 60),
+    // More room for expected post-stroke asymmetry and webcam landmark noise.
+    // These remain provisional training cues and need physiotherapist review.
+    front_raise: preset(10, 16, 12, 20, 60),
+    side_raise: preset(10, 16, 12, 20, 60),
   },
   frozen: {
-    front_raise: preset(5, 8, 6, 10, 70),
-    side_raise: preset(5, 8, 6, 10, 70),
+    front_raise: preset(8, 13, 10, 16, 70),
+    side_raise: preset(8, 13, 10, 16, 70),
   },
   gym: {
     front_raise: preset(4, 7, 5, 8, 90),

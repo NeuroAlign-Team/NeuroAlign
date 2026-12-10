@@ -37,7 +37,6 @@ function getAuthFailure(error: unknown, mode: AuthMode): AuthFailure {
 
 export default function AuthGate({ children, language, onLanguageChange }: AuthGateProps) {
   const [user, setUser] = useState<User | null>(null);
-  const [ready, setReady] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -50,11 +49,9 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
 
   useEffect(() => {
     if (!supabase) {
-      setReady(true);
       return;
     }
 
-    let active = true;
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") {
         setRecoveryMode(true);
@@ -62,18 +59,9 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
       } else {
         setUser(session?.user ?? null);
       }
-      setReady(true);
-    });
-
-    void supabase.auth.getSession().then(({ data, error: sessionError }) => {
-      if (!active) return;
-      setUser(data.session?.user ?? null);
-      setError(sessionError ? "connectionProblem" : null);
-      setReady(true);
     });
 
     return () => {
-      active = false;
       subscription.unsubscribe();
     };
   }, []);
@@ -164,10 +152,6 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
     setNotice(null);
     setError(null);
     setShowPassword(false);
-  }
-
-  if (!ready) {
-    return <main className="grid min-h-screen place-items-center bg-[#071321] p-6 text-[#FFFEF2]">{t(language, "loadingAccount")}</main>;
   }
 
   if (!supabaseConfigured || !supabase) {
@@ -267,7 +251,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
             </div>
           </label>
           <button className="auth-submit" disabled={sending} type="submit">
-            {sending ? t(language, "loadingAccount") : t(language, mode === "sign-up" ? "createAccount" : "signInAction")}
+            {sending ? t(language, "authWorking") : t(language, mode === "sign-up" ? "createAccount" : "signInAction")}
           </button>
             </form>
             <div className="auth-links">

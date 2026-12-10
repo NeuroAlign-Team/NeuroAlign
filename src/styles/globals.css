@@ -611,7 +611,6 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 /* Patient intake and longitudinal check-ins reuse the app's existing night/cyan visual system. */
 .intake-screen { width:min(100%,900px); margin-inline:auto; }
 .intake-screen > .screen-heading { margin-bottom:clamp(18px,3vh,28px); }
-.intake-loading { display:grid; min-height:38vh; place-items:center; color:var(--muted); }
 .intake-form { display:grid; gap:clamp(18px,2.5vh,26px); padding:clamp(18px,3vw,30px); border-color:rgba(146,192,221,.2); background:linear-gradient(150deg,rgba(18,41,64,.76),rgba(8,20,34,.94)); }
 .intake-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 22px; }
 .intake-field { display:grid; min-width:0; gap:8px; color:var(--ink); font-size:13px; font-weight:750; }
@@ -671,6 +670,8 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .session-checkin-actions { justify-content:flex-end; }
 .checkin-saved { margin:0 0 18px; color:#9ad8b3; font-size:13px; }
 .history-trend { margin-bottom:16px; padding:18px 20px; border-color:rgba(91,199,244,.22); background:linear-gradient(110deg,rgba(91,199,244,.08),rgba(18,41,64,.55)); }
+.history-toolbar { display:flex; justify-content:flex-end; margin:18px 0 20px; }
+.history-toolbar .secondary-button { max-width:100%; white-space:normal; text-align:center; line-height:1.25; }
 .history-trend > div { display:grid; gap:5px; }
 .history-trend .eyebrow { color:#91a3b2; font-size:10px; }
 .history-trend strong { font-size:17px; }
@@ -692,6 +693,8 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .patient-dose-progress { align-items:flex-start; flex-direction:column; }
   .session-checkin-actions { display:grid; grid-template-columns:1fr 1fr; }
   .history-trend { padding:16px; }
+  .history-toolbar { margin:16px 0; }
+  .history-toolbar .secondary-button { width:100%; padding-inline:16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -19,6 +19,7 @@ const cueText: Record<CueKey, UiMessageKey> = {
 const lastCueAt = new Map<CueKey, number>();
 let lastSpokenAt = 0;
 let audioUnlocked = false;
+let voiceListPromise: Promise<SpeechSynthesisVoice[]> | null = null;
 
 /** Call from a user gesture so mobile browsers can play later cues. */
 export async function unlockAudio(): Promise<void> {
@@ -42,23 +43,48 @@ export async function unlockAudio(): Promise<void> {
   }
 }
 
-function speakFallback(language: Language, key: CueKey) {
-  if (!("speechSynthesis" in window)) return;
-  const utterance = new SpeechSynthesisUtterance(t(language, cueText[key]));
-  utterance.lang = language === "ta" ? "ta-IN" : "en-IN";
-  const voice = window.speechSynthesis
-    .getVoices()
-    .find((candidate) => candidate.lang.toLowerCase().startsWith(language === "ta" ? "ta" : "en"));
-  if (language === "ta" && !voice) return;
-  if (voice) utterance.voice = voice;
-  window.speechSynthesis.speak(utterance);
+function loadVoices(): Promise<SpeechSynthesisVoice[]> {
+  const speech = window.speechSynthesis;
+  const available = speech.getVoices();
+  if (available.length) return Promise.resolve(available);
+  voiceListPromise ??= new Promise<SpeechSynthesisVoice[]>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      speech.removeEventListener("voiceschanged", finish);
+      resolve(speech.getVoices());
+    };
+    speech.addEventListener("voiceschanged", finish, { once: true });
+    window.setTimeout(finish, 1200);
+  }).finally(() => { voiceListPromise = null; });
+  return voiceListPromise!;
 }
 
-/** Plays a recorded cue when present and falls back to available speech. */
-export async function playCue(language: Language, key: CueKey): Promise<void> {
-  if (!audioUnlocked || typeof window === "undefined") return;
+async function speakFallback(language: Language, key: CueKey): Promise<boolean> {
+  if (!("speechSynthesis" in window)) return false;
+  const speech = window.speechSynthesis;
+  const voices = await loadVoices();
+  const prefix = language === "ta" ? "ta" : "en";
+  const voice = voices.find((candidate) => candidate.lang.toLowerCase().startsWith(prefix));
+  // Tamil without a matching voice is often rendered as unintelligible English; report it instead of silently pretending it played.
+  if (!voice) return false;
+
+  return new Promise((resolve) => {
+    const utterance = new SpeechSynthesisUtterance(t(language, cueText[key]));
+    utterance.lang = language === "ta" ? "ta-IN" : "en-IN";
+    utterance.voice = voice;
+    utterance.onstart = () => resolve(true);
+    utterance.onerror = () => resolve(false);
+    speech.speak(utterance);
+  });
+}
+
+/** Plays a recorded cue when present and falls back to a browser voice. */
+export async function playCue(language: Language, key: CueKey): Promise<"played" | "unavailable" | "suppressed"> {
+  if (!audioUnlocked || typeof window === "undefined") return "unavailable";
   const now = Date.now();
-  if (now - lastSpokenAt < 4_000 || now - (lastCueAt.get(key) ?? 0) < 8_000) return;
+  if (now - lastSpokenAt < 4_000 || now - (lastCueAt.get(key) ?? 0) < 8_000) return "suppressed";
 
   lastSpokenAt = now;
   lastCueAt.set(key, now);
@@ -66,7 +92,8 @@ export async function playCue(language: Language, key: CueKey): Promise<void> {
   try {
     const audio = new Audio(`/audio/${language}/${key}.mp3`);
     await audio.play();
+    return "played";
   } catch {
-    speakFallback(language, key);
+    return await speakFallback(language, key) ? "played" : "unavailable";
   }
 }

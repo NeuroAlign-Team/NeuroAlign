@@ -46,6 +46,7 @@ export class RepTracker {
 
   update(f: FrameFeatures): { light: Light; phase: string; message?: MessageKey } {
     if (!f.visible) {
+      this.light = this.redActive ? 'red' : 'yellow';
       return { light: this.light, phase: this.phase, message: this.scheduleCue('move_into_view', f.t) };
     }
 

@@ -1,5 +1,7 @@
 import { jsPDF } from "jspdf";
 import type { SessionSummary, Side } from "../types";
+import type { PatientPlan } from "../ui/patientPlan";
+import type { PatientProfile, SessionCheckin } from "../storage/patient";
 
 interface ReportOptions {
   modeName: string;
@@ -46,7 +48,7 @@ function drawFooter(doc: jsPDF, page: number, pages: number) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(...muted);
-  doc.text("NeuroAlign  ·  Practice session report  ·  Demo measurements", 16, h - 10);
+  doc.text("NeuroAlign  ·  Practice estimate  ·  Not a clinical report", 16, h - 10);
   doc.text(`${page} / ${pages}`, 194, h - 10, { align: "right" });
 }
 
@@ -87,7 +89,7 @@ export async function buildReport(summary: SessionSummary, options: ReportOption
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7.5);
     doc.setTextColor(255, 253, 244);
-    doc.text("DEMO SESSION", 174.5, 19.5, { align: "center" });
+    doc.text("PRACTICE SUMMARY", 174.5, 19.5, { align: "center" });
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.setTextColor(255, 254, 242);
@@ -246,13 +248,193 @@ export async function buildReport(summary: SessionSummary, options: ReportOption
   doc.text("Please note", 21, y + 7);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
-  doc.text("This is a demo report with sample measurements, not a clinical assessment.", 21, y + 13);
-  doc.text("It does not record pain. No video is included or saved in this report.", 21, y + 18);
+  doc.text("App-based movement estimates only; this is not a clinical assessment or prescription.", 21, y + 13);
+  doc.text("Camera video is not saved. Share this summary with your clinician if useful.", 21, y + 18);
 
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
     doc.setPage(page);
     drawFooter(doc, page, pages);
   }
+  return doc.output("blob");
+}
+
+export interface ProgressReportEntry {
+  session: SessionSummary;
+  checkin: SessionCheckin;
+}
+
+export type ProgressReportTrend = "improving" | "declining" | "steady" | "insufficient";
+
+/** Account-scoped progress summary from the patient's own intake and saved sessions. */
+export async function buildProgressReport(input: {
+  profile: PatientProfile;
+  entries: ProgressReportEntry[];
+  plan: PatientPlan | null;
+  trend: ProgressReportTrend;
+}): Promise<Blob> {
+  const { profile, entries, plan, trend } = input;
+  const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
+  const logo = await logoDataUrl();
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const sorted = [...entries].sort((a, b) => b.session.startedAt - a.session.startedAt);
+  const average = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+  const latest = sorted.slice(0, 3);
+  const meanForm = latest.length ? average(latest.map(({ session }) => session.formScore)) : null;
+  const meanPain = latest.length ? average(latest.map(({ checkin }) => checkin.painAfter)) : null;
+  const bestAngle = Math.max(profile.baselineAngle, ...sorted.map(({ session }) => session.maxPainFreeAngle));
+  const date = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date());
+  const conditionName = profile.condition === "frozen" ? "Frozen shoulder" : profile.condition === "stroke" ? "Stroke" : profile.condition === "fracture" ? "Fracture recovery" : "Other";
+  const reachName: Record<PatientProfile["reach"], string> = { none: "Not yet", waist: "Waist", chest: "Chest", shoulder: "Shoulder", above: "Above shoulder" };
+  const trendName: Record<ProgressReportTrend, string> = {
+    improving: "Recent sessions look steadier",
+    declining: "Recent sessions have felt harder",
+    steady: "Recent sessions look similar",
+    insufficient: "More saved sessions and check-ins are needed for a trend",
+  };
+  const adjustmentName: Record<PatientPlan["adjustment"], string> = {
+    initial: "Starting range",
+    progress: "Small progression",
+    hold: "Hold current target",
+    reduce: "Reduced after harder sessions",
+    posture: "Posture focus",
+    pain: "Reduced for pain",
+  };
+
+  doc.setFillColor(...ink);
+  doc.rect(0, 0, pageWidth, 43, "F");
+  doc.setFillColor(...teal);
+  doc.rect(0, 0, 3, 43, "F");
+  if (logo) {
+    doc.setFillColor(255, 254, 242);
+    doc.roundedRect(15, 10, 18, 18, 3, 3, "F");
+    doc.addImage(logo, "PNG", 17, 12, 14, 14, undefined, "FAST");
+  }
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(17);
+  doc.setTextColor(255, 255, 255);
+  doc.text("NeuroAlign", logo ? 39 : 16, 19);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(255, 254, 242);
+  doc.text("PERSONAL PRACTICE PROGRESS", logo ? 39 : 16, 27);
+  doc.text(`Generated ${date}`, 194, 36, { align: "right" });
+
+  let y = 56;
+  doc.setTextColor(...ink);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(15);
+  doc.text("Patient practice summary", 16, y);
+  y += 9;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(...muted);
+  doc.text(`${conditionName}  ·  ${profile.side === "left" ? "Left" : "Right"} arm  ·  ${profile.seated ? "Seated" : "Standing"}`, 16, y);
+  doc.text(`Reported reach: ${reachName[profile.reach]}  ·  Starting camera range: ${profile.baselineAngle}°  ·  Intake pain: ${profile.painToday}/10`, 16, y + 6);
+
+  y += 19;
+  const metricW = 41.5;
+  const metrics = [
+    ["SAVED SESSIONS", String(entries.length)],
+    ["RECENT FORM AVG.", meanForm === null ? "—" : `${Math.round(meanForm)}%`],
+    ["RECENT PAIN AVG.", meanPain === null ? "—" : `${meanPain.toFixed(1)}/10`],
+    ["BEST RECORDED RANGE", bestAngle > 0 ? `${bestAngle}°` : "—"],
+  ];
+  metrics.forEach(([label, value], index) => {
+    const x = 16 + index * (metricW + 3);
+    doc.setFillColor(250, 252, 252);
+    doc.setDrawColor(...border);
+    doc.roundedRect(x, y, metricW, 23, 3, 3, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.4);
+    doc.setTextColor(...muted);
+    doc.text(label, x + 3, y + 7);
+    doc.setFontSize(15);
+    doc.setTextColor(...ink);
+    doc.text(value, x + 3, y + 18);
+  });
+
+  y += 34;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(...ink);
+  doc.text("Recent pattern", 16, y);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(...muted);
+  doc.text(trendName[trend], 16, y + 6);
+  if (plan) {
+    const planText = plan.status === "ready"
+      ? `Current draft plan: ${plan.targetAngle}° target · ${plan.reps} reps × ${plan.sets} sets · ${adjustmentName[plan.adjustment]}.`
+      : plan.status === "assessment" ? "Current plan: complete the camera range assessment before practice."
+        : "Current plan: practice is paused based on the saved intake or range information.";
+    doc.text(planText, 16, y + 12, { maxWidth: 178 });
+  }
+
+  y += 26;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(...ink);
+  doc.text("Recent sessions", 16, y);
+  y += 5;
+  const rows = sorted.slice(0, 8);
+  const columns = [16, 47, 93, 124, 148, 170];
+  const drawTableHeader = () => {
+    doc.setFillColor(...pale);
+    doc.roundedRect(16, y, 178, 9, 2, 2, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.5);
+    doc.setTextColor(54, 85, 83);
+    ["DATE", "MOVEMENT", "CLEAN / BLOCKED", "FORM", "ANGLE", "PAIN / EFFORT"].forEach((label, index) => doc.text(label, columns[index] + 2, y + 6));
+    y += 10;
+  };
+  drawTableHeader();
+  if (!rows.length) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(...muted);
+    doc.text("No saved sessions are available yet. Complete a session and save its check-in to start your history.", 18, y + 7, { maxWidth: 174 });
+    y += 15;
+  }
+  for (const { session, checkin } of rows) {
+    if (y > pageHeight - 35) {
+      doc.addPage();
+      y = 20;
+      drawTableHeader();
+    }
+    const shortDate = new Intl.DateTimeFormat("en-IN", { dateStyle: "short" }).format(new Date(session.startedAt));
+    const move = session.exercise === "front_raise" ? "Front raise" : "Side raise";
+    doc.setDrawColor(...border);
+    doc.line(16, y + 8, 194, y + 8);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.2);
+    doc.setTextColor(...ink);
+    doc.text(shortDate, columns[0] + 2, y + 5);
+    doc.text(move, columns[1] + 2, y + 5);
+    doc.text(`${session.trueReps} / ${session.blockedReps}`, columns[2] + 2, y + 5);
+    doc.text(`${session.formScore}%`, columns[3] + 2, y + 5);
+    doc.text(`${session.maxPainFreeAngle}°`, columns[4] + 2, y + 5);
+    doc.text(`${checkin.painAfter}/10 · ${checkin.difficulty}/4`, columns[5] + 2, y + 5);
+    y += 9;
+  }
+  if (y > pageHeight - 35) { doc.addPage(); y = 20; }
+  y += 7;
+  doc.setFillColor(255, 248, 229);
+  doc.setDrawColor(242, 220, 162);
+  doc.roundedRect(16, y, 178, 25, 3, 3, "FD");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.setTextColor(105, 78, 28);
+  doc.text("Please note", 21, y + 7);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.text("This is an app-generated practice summary, not a clinical report or exercise prescription.", 21, y + 13);
+  doc.text("Discuss changes or concerns with a qualified clinician. Camera video is not stored.", 21, y + 19);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(...muted);
+  doc.text("NeuroAlign · Personal progress summary", 16, pageHeight - 10);
   return doc.output("blob");
 }
