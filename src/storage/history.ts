@@ -22,13 +22,14 @@ function requireSupabase() {
 
 export async function saveSession(session: SessionSummary): Promise<void> {
   const client = requireSupabase();
-  const { data, error: userError } = await client.auth.getUser();
+  const { data, error: userError } = await client.auth.getSession();
   if (userError) throw userError;
-  if (!data.user) throw new Error('Sign in before saving a session.');
+  const user = data.session?.user;
+  if (!user) throw new Error('Sign in before saving a session.');
 
   const row: SessionRow = {
     id: session.id,
-    user_id: data.user.id,
+    user_id: user.id,
     started_at: new Date(session.startedAt).toISOString(),
     mode: session.mode,
     exercise: session.exercise,
@@ -46,13 +47,15 @@ export async function saveSession(session: SessionSummary): Promise<void> {
 
 export async function listSessions(): Promise<SessionSummary[]> {
   const client = requireSupabase();
-  const { data: auth, error: userError } = await client.auth.getUser();
+  const { data: auth, error: userError } = await client.auth.getSession();
   if (userError) throw userError;
-  if (!auth.user) return [];
+  const user = auth.session?.user;
+  if (!user) return [];
 
   const { data, error } = await client
     .from('session_summaries')
     .select('id, started_at, mode, exercise, lang, reps, true_reps, blocked_reps, form_score, max_pain_free_angle')
+    .eq('user_id', user.id)
     .order('started_at', { ascending: false })
     .limit(100);
   if (error) throw error;

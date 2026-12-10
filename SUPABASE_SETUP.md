@@ -14,7 +14,7 @@ In Supabase, open **Authentication → URL Configuration**. Set the Site URL to 
 
 The app uses an email address and password. To let new users start immediately without a confirmation email, open **Authentication → Sign In / Providers → Email**, keep email sign-ups enabled, and turn **Confirm email** off. With confirmation off, Supabase confirms the address automatically and the app signs the user in after account creation. This does not prove that the user owns the email address. Password reset still requires email delivery.
 
-The current exercise screen still uses simulated measurements. Do not treat its session results as real patient records. The online session table and storage functions are prepared, but real session syncing should be connected after the camera pipeline replaces the simulation.
+The exercise screen uses client-side MediaPipe Pose measurements to count accepted and flagged repetitions and compute numeric session summaries. Camera video stays in the browser and is never uploaded to Supabase.
 
 ## 3. Enable the scheduled health check
 

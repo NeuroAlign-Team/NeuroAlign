@@ -4,10 +4,22 @@ import type { PatientPlan } from "../ui/patientPlan";
 import type { PatientProfile, SessionCheckin } from "../storage/patient";
 
 interface ReportOptions {
-  modeName: string;
-  exerciseName: string;
-  side: Side;
-  leanHistory: number[];
+  modeName?: string;
+  exerciseName?: string;
+  side?: Side;
+  leanHistory?: number[];
+}
+
+function cleanPdfText(text: string): string {
+  return text.replace(/[\u202f\u00a0]/g, " ");
+}
+
+function defaultModeName(mode: SessionSummary["mode"]): string {
+  return mode === "frozen" ? "Frozen shoulder" : mode === "gym" ? "Gym form" : "Stroke seated";
+}
+
+function defaultExerciseName(exercise: SessionSummary["exercise"]): string {
+  return exercise === "side_raise" ? "Side lateral raise" : "Front arm raise";
 }
 
 const ink: [number, number, number] = [11, 23, 38];
@@ -52,19 +64,21 @@ function drawFooter(doc: jsPDF, page: number, pages: number) {
   doc.text(`${page} / ${pages}`, 194, h - 10, { align: "right" });
 }
 
-export async function buildReport(summary: SessionSummary, options: ReportOptions): Promise<Blob> {
+export async function buildReport(summary: SessionSummary, options: ReportOptions = {}): Promise<Blob> {
   const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
   const logo = await logoDataUrl();
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const total = summary.trueReps + summary.blockedReps;
   const accepted = total ? Math.round((summary.trueReps / total) * 100) : 0;
-  const date = new Intl.DateTimeFormat("en-IN", {
+  const date = cleanPdfText(new Intl.DateTimeFormat("en-IN", {
     dateStyle: "medium",
     timeStyle: "short",
-  }).format(new Date(summary.startedAt));
+  }).format(new Date(summary.startedAt)));
+  const resolvedModeName = options.modeName ?? defaultModeName(summary.mode);
+  const resolvedExerciseName = options.exerciseName ?? defaultExerciseName(summary.exercise);
   const side = options.side === "left" ? "Left arm" : "Right arm";
-  const values = options.leanHistory.filter(Number.isFinite);
+  const values = (options.leanHistory ?? []).filter(Number.isFinite);
 
   const header = () => {
     doc.setFillColor(...ink);
@@ -93,7 +107,7 @@ export async function buildReport(summary: SessionSummary, options: ReportOption
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.setTextColor(255, 254, 242);
-    doc.text(`${options.modeName}  ·  ${options.exerciseName}`, 16, 39);
+    doc.text(`${resolvedModeName}  ·  ${resolvedExerciseName}`, 16, 39);
     doc.text(`${side}  ·  ${date}`, 194, 39, { align: "right" });
   };
 
@@ -152,13 +166,17 @@ export async function buildReport(summary: SessionSummary, options: ReportOption
   }
   if (values.length > 1) {
     const max = Math.max(1, ...values);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    doc.setTextColor(...muted);
+    doc.text(`Peak: ${Math.round(max)}°`, chart.x + chart.w - 6, chart.y + 5.5, { align: "right" });
     doc.setDrawColor(...teal);
     doc.setLineWidth(0.8);
     for (let i = 1; i < values.length; i++) {
       const x1 = chart.x + 8 + ((chart.w - 16) * (i - 1)) / (values.length - 1);
       const x2 = chart.x + 8 + ((chart.w - 16) * i) / (values.length - 1);
-      const y1 = chart.y + chart.h - 6 - ((chart.h - 12) * values[i - 1]) / max;
-      const y2 = chart.y + chart.h - 6 - ((chart.h - 12) * values[i]) / max;
+      const y1 = chart.y + chart.h - 6 - ((chart.h - 14) * values[i - 1]) / max;
+      const y2 = chart.y + chart.h - 6 - ((chart.h - 14) * values[i]) / max;
       doc.line(x1, y1, x2, y2);
     }
     doc.setLineWidth(0.2);
@@ -203,8 +221,10 @@ export async function buildReport(summary: SessionSummary, options: ReportOption
     y += 14;
   }
   for (const rep of rows) {
-    if (y > pageHeight - 32) {
-      drawFooter(doc, doc.getNumberOfPages(), doc.getNumberOfPages() + 1);
+    const result = rep.valid ? "Accepted" : labelReason(rep.reasons);
+    const resultLines = doc.splitTextToSize(result, 79) as string[];
+    const rowHeight = resultLines.length > 1 ? 13 : 10;
+    if (y + rowHeight > pageHeight - 25) {
       doc.addPage();
       header();
       y = 64;
@@ -215,25 +235,22 @@ export async function buildReport(summary: SessionSummary, options: ReportOption
       y += 9;
       drawTableHead();
     }
-    const result = rep.valid ? "Accepted" : labelReason(rep.reasons);
     doc.setDrawColor(...border);
-    doc.line(16, y + 9, 194, y + 9);
+    doc.line(16, y + rowHeight - 1, 194, y + rowHeight - 1);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(...ink);
     doc.text(String(rep.index).padStart(2, "0"), 20, y + 6);
     doc.setTextColor(...(rep.valid ? [20, 151, 119] as [number, number, number] : [155, 81, 82] as [number, number, number]));
-    const resultLines = doc.splitTextToSize(result, 79) as string[];
     doc.text(resultLines.slice(0, 2), 38, y + 6);
     doc.setTextColor(...ink);
     doc.text(`${Math.round(rep.peakArm)}°`, 124, y + 6);
     doc.text(`${Math.round(rep.peakLean)}°`, 154, y + 6);
     doc.text(`${Math.round(rep.peakShrug)}%`, 178, y + 6, { align: "center" });
-    y += 10;
+    y += rowHeight;
   }
 
   if (y > pageHeight - 44) {
-    drawFooter(doc, doc.getNumberOfPages(), doc.getNumberOfPages() + 1);
     doc.addPage();
     header();
     y = 63;
@@ -284,7 +301,7 @@ export async function buildProgressReport(input: {
   const meanForm = latest.length ? average(latest.map(({ session }) => session.formScore)) : null;
   const meanPain = latest.length ? average(latest.map(({ checkin }) => checkin.painAfter)) : null;
   const bestAngle = Math.max(profile.baselineAngle, ...sorted.map(({ session }) => session.maxPainFreeAngle));
-  const date = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date());
+  const date = cleanPdfText(new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date()));
   const conditionName = profile.condition === "frozen" ? "Frozen shoulder" : profile.condition === "stroke" ? "Stroke" : profile.condition === "fracture" ? "Fracture recovery" : "Other";
   const reachName: Record<PatientProfile["reach"], string> = { none: "Not yet", waist: "Waist", chest: "Chest", shoulder: "Shoulder", above: "Above shoulder" };
   const trendName: Record<ProgressReportTrend, string> = {
@@ -302,24 +319,27 @@ export async function buildProgressReport(input: {
     pain: "Reduced for pain",
   };
 
-  doc.setFillColor(...ink);
-  doc.rect(0, 0, pageWidth, 43, "F");
-  doc.setFillColor(...teal);
-  doc.rect(0, 0, 3, 43, "F");
-  if (logo) {
-    doc.setFillColor(255, 254, 242);
-    doc.roundedRect(15, 10, 18, 18, 3, 3, "F");
-    doc.addImage(logo, "PNG", 17, 12, 14, 14, undefined, "FAST");
-  }
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(17);
-  doc.setTextColor(255, 255, 255);
-  doc.text("NeuroAlign", logo ? 39 : 16, 19);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.setTextColor(255, 254, 242);
-  doc.text("PERSONAL PRACTICE PROGRESS", logo ? 39 : 16, 27);
-  doc.text(`Generated ${date}`, 194, 36, { align: "right" });
+  const drawProgressHeader = () => {
+    doc.setFillColor(...ink);
+    doc.rect(0, 0, pageWidth, 43, "F");
+    doc.setFillColor(...teal);
+    doc.rect(0, 0, 3, 43, "F");
+    if (logo) {
+      doc.setFillColor(255, 254, 242);
+      doc.roundedRect(15, 10, 18, 18, 3, 3, "F");
+      doc.addImage(logo, "PNG", 17, 12, 14, 14, undefined, "FAST");
+    }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(17);
+    doc.setTextColor(255, 255, 255);
+    doc.text("NeuroAlign", logo ? 39 : 16, 19);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(255, 254, 242);
+    doc.text("PERSONAL PRACTICE PROGRESS", logo ? 39 : 16, 27);
+    doc.text(`Generated ${date}`, 194, 36, { align: "right" });
+  };
+  drawProgressHeader();
 
   let y = 56;
   doc.setTextColor(...ink);
@@ -364,21 +384,24 @@ export async function buildProgressReport(input: {
   doc.setFontSize(9);
   doc.setTextColor(...muted);
   doc.text(trendName[trend], 16, y + 6);
+  let planExtraHeight = 14;
   if (plan) {
     const planText = plan.status === "ready"
       ? `Current draft plan: ${plan.targetAngle}° target · ${plan.reps} reps × ${plan.sets} sets · ${adjustmentName[plan.adjustment]}.`
       : plan.status === "assessment" ? "Current plan: complete the camera range assessment before practice."
         : "Current plan: practice is paused based on the saved intake or range information.";
-    doc.text(planText, 16, y + 12, { maxWidth: 178 });
+    const planLines = doc.splitTextToSize(planText, 178) as string[];
+    doc.text(planLines, 16, y + 12);
+    planExtraHeight = 16 + planLines.length * 4.5;
   }
 
-  y += 26;
+  y += planExtraHeight;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
   doc.setTextColor(...ink);
   doc.text("Recent sessions", 16, y);
   y += 5;
-  const rows = sorted.slice(0, 8);
+  const rows = sorted.slice(0, 12);
   const columns = [16, 47, 93, 124, 148, 170];
   const drawTableHeader = () => {
     doc.setFillColor(...pale);
@@ -398,12 +421,18 @@ export async function buildProgressReport(input: {
     y += 15;
   }
   for (const { session, checkin } of rows) {
-    if (y > pageHeight - 35) {
+    if (y > pageHeight - 32) {
       doc.addPage();
-      y = 20;
+      drawProgressHeader();
+      y = 56;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.setTextColor(...ink);
+      doc.text("Recent sessions · continued", 16, y);
+      y += 5;
       drawTableHeader();
     }
-    const shortDate = new Intl.DateTimeFormat("en-IN", { dateStyle: "short" }).format(new Date(session.startedAt));
+    const shortDate = cleanPdfText(new Intl.DateTimeFormat("en-IN", { dateStyle: "short" }).format(new Date(session.startedAt)));
     const move = session.exercise === "front_raise" ? "Front raise" : "Side raise";
     doc.setDrawColor(...border);
     doc.line(16, y + 8, 194, y + 8);
@@ -418,7 +447,11 @@ export async function buildProgressReport(input: {
     doc.text(`${checkin.painAfter}/10 · ${checkin.difficulty}/4`, columns[5] + 2, y + 5);
     y += 9;
   }
-  if (y > pageHeight - 35) { doc.addPage(); y = 20; }
+  if (y > pageHeight - 48) {
+    doc.addPage();
+    drawProgressHeader();
+    y = 56;
+  }
   y += 7;
   doc.setFillColor(255, 248, 229);
   doc.setDrawColor(242, 220, 162);
@@ -432,9 +465,10 @@ export async function buildProgressReport(input: {
   doc.text("This is an app-generated practice summary, not a clinical report or exercise prescription.", 21, y + 13);
   doc.text("Discuss changes or concerns with a qualified clinician. Camera video is not stored.", 21, y + 19);
 
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.setTextColor(...muted);
-  doc.text("NeuroAlign · Personal progress summary", 16, pageHeight - 10);
+  const pages = doc.getNumberOfPages();
+  for (let page = 1; page <= pages; page++) {
+    doc.setPage(page);
+    drawFooter(doc, page, pages);
+  }
   return doc.output("blob");
 }

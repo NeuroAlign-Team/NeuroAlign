@@ -32,10 +32,11 @@ const reaches: PatientReach[] = ['none', 'waist', 'chest', 'shoulder', 'above'];
 async function requireUser() {
   const client = supabase;
   if (!client) throw new Error('Account storage is not configured.');
-  const { data, error } = await client.auth.getUser();
+  const { data, error } = await client.auth.getSession();
   if (error) throw error;
-  if (!data.user) throw new Error('Sign in before saving patient information.');
-  return { client, userId: data.user.id };
+  const user = data.session?.user;
+  if (!user) throw new Error('Sign in before saving patient information.');
+  return { client, userId: user.id };
 }
 
 export async function loadPatientProfile(): Promise<PatientProfile | null> {

@@ -46,12 +46,16 @@ export class RepTracker {
 
   update(f: FrameFeatures): { light: Light; phase: string; message?: MessageKey } {
     if (!f.visible) {
+      this.redStartedAt = undefined;
+      this.redClearAt = undefined;
       this.light = this.redActive ? 'red' : 'yellow';
       return { light: this.light, phase: this.phase, message: this.scheduleCue('move_into_view', f.t) };
     }
 
     const { yellowReasons, redReasons } = this.getReasons(f);
-    this.updateLight(f.t, yellowReasons, redReasons);
+    // Simultaneous mild compensations (e.g. lean + shrug combined) escalate to a red block.
+    const combinedRed = yellowReasons.length >= 2 ? [...new Set([...redReasons, ...yellowReasons])] : redReasons;
+    this.updateLight(f.t, yellowReasons, combinedRed);
 
     if (this.attempt) {
       this.updateAttempt(f);
@@ -63,6 +67,12 @@ export class RepTracker {
     let repCue: MessageKey | undefined;
     const previousArm = this.previousArm;
     const rising = previousArm !== undefined && f.armAngle > previousArm;
+    const loweringMargin = this.th.targetAngle > this.th.resetAngle
+      ? Math.min(LOWERING_MARGIN_DEGREES, Math.max(1.5, (this.th.targetAngle - this.th.resetAngle) * 0.4))
+      : Math.max(1, this.th.targetAngle * 0.2);
+    const loweringThreshold = this.th.targetAngle > this.th.resetAngle
+      ? Math.max(this.th.resetAngle + 0.5, this.th.targetAngle - loweringMargin)
+      : Math.max(0, this.th.targetAngle - loweringMargin);
 
     if (this.phase === 'IDLE') {
       const crossedReset = previousArm !== undefined && previousArm <= this.th.resetAngle && f.armAngle > this.th.resetAngle;
@@ -73,10 +83,10 @@ export class RepTracker {
       if (f.armAngle >= this.th.targetAngle) {
         if (this.attempt) this.attempt.reachedTarget = true;
         this.phase = 'AT_TOP';
-      } else if (this.attempt && this.attempt.peakArm - f.armAngle >= LOWERING_MARGIN_DEGREES) {
+      } else if (this.attempt && this.attempt.peakArm - f.armAngle >= loweringMargin) {
         this.phase = 'LOWERING';
       }
-    } else if (this.phase === 'AT_TOP' && f.armAngle <= this.th.targetAngle - LOWERING_MARGIN_DEGREES) {
+    } else if (this.phase === 'AT_TOP' && f.armAngle <= loweringThreshold) {
       this.phase = 'LOWERING';
     }
 
@@ -85,7 +95,7 @@ export class RepTracker {
     }
 
     this.previousArm = f.armAngle;
-    const warningCue = this.warningCue(f, yellowReasons, redReasons);
+    const warningCue = this.warningCue(f, yellowReasons, combinedRed);
     const cue = this.scheduleCue(repCue ?? warningCue, f.t);
     return { light: this.light, phase: this.phase, ...(cue ? { message: cue } : {}) };
   }
@@ -169,6 +179,11 @@ export class RepTracker {
     this.phase = 'IDLE';
     if (!attempt || attempt.peakArm < this.th.targetAngle * MIN_BLOCKED_FRACTION) return undefined;
 
+    // Clean incomplete lifts prompt "lift_higher" instead of penalizing Blocked reps.
+    if (!attempt.reachedTarget && attempt.redReasons.size === 0) {
+      return 'lift_higher';
+    }
+
     const valid = attempt.reachedTarget && attempt.redReasons.size === 0;
     const durationMs = Math.max(0, f.t - attempt.startedAt);
     const riseSeconds = Math.max(0.001, (attempt.peakAt - attempt.startedAt) / 1000);
@@ -185,7 +200,7 @@ export class RepTracker {
       riseSpeed: attempt.peakArm / riseSeconds,
     };
     this.onRep(event);
-    return valid ? 'rep_counted' : attempt.reachedTarget ? 'rep_blocked' : 'lift_higher';
+    return valid ? 'rep_counted' : 'rep_blocked';
   }
 
   private warningCue(f: FrameFeatures, yellowReasons: Reason[], redReasons: Reason[]): MessageKey | undefined {

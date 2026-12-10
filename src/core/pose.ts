@@ -18,6 +18,7 @@ function toLandmark(value: { x: number; y: number; z: number; visibility?: numbe
 
 export async function createPose(): Promise<{
   detect(video: HTMLVideoElement, tMs: number): PoseFrame | null;
+  close(): void;
 }> {
   wasmFileset ??= FilesetResolver.forVisionTasks(WASM_PATH).catch((error: unknown) => {
     wasmFileset = undefined;
@@ -70,6 +71,9 @@ export async function createPose(): Promise<{
       } catch {
         return null;
       }
+    },
+    close() {
+      landmarker.close();
     },
   };
 }

@@ -1,11 +1,28 @@
-import type { Landmark, PoseFrame } from '../types';
+import type { Calibration, Landmark, PoseFrame } from '../types';
 
 export interface FrameDimensions {
   width: number;
   height: number;
 }
 
+export interface CalibrationMeta {
+  earAngle0: number;
+  calibratedWithHips: boolean;
+}
+
 const dimensionsByFrame = new WeakMap<PoseFrame, FrameDimensions>();
+const metaByCalibration = new WeakMap<Calibration, CalibrationMeta>();
+
+export function rememberCalibrationMeta(
+  cal: Calibration,
+  meta: CalibrationMeta,
+): void {
+  metaByCalibration.set(cal, meta);
+}
+
+export function getCalibrationMeta(cal: Calibration): CalibrationMeta | undefined {
+  return metaByCalibration.get(cal);
+}
 
 export function rememberFrameDimensions(
   frame: PoseFrame,

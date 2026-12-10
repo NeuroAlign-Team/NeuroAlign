@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Calibration, Exercise, Light, MessageKey, Mode, PoseFrame, RepEvent, SessionSummary, Side } from "../../types";
 import { Calibrator } from "../../core/calibration";
 import { computeFeatures } from "../../core/features";
-import { createPose } from "../../core/pose";
 import { summarizeReps } from "../../core/summary";
 import { PRESETS } from "../../core/thresholds";
 import { RepTracker } from "../../core/stateMachine";
@@ -17,8 +16,20 @@ export type CameraStatus = "idle" | "requesting" | "ready" | "denied" | "missing
 export type { Exercise, Light, Mode, Side } from "../../types";
 
 const HISTORY_KEY = "neuroalign.session-history.v1";
+type PoseModule = typeof import("../../core/pose");
+type PoseDetector = Awaited<ReturnType<PoseModule["createPose"]>>;
 type ClassifierModule = typeof import("../../ml/classifier");
+
+let poseModulePromise: Promise<PoseModule> | null = null;
 let classifierPromise: Promise<ClassifierModule> | null = null;
+
+function loadPoseModule(): Promise<PoseModule> {
+  poseModulePromise ??= import("../../core/pose").catch((error: unknown) => {
+    poseModulePromise = null;
+    throw error;
+  });
+  return poseModulePromise;
+}
 
 function loadClassifier(): Promise<ClassifierModule> {
   classifierPromise ??= import("../../ml/classifier").catch((error: unknown) => {
@@ -55,11 +66,9 @@ function drawPoseOverlay(canvas: HTMLCanvasElement | null, video: HTMLVideoEleme
 
   context.save();
   context.strokeStyle = "rgba(91, 199, 244, 0.92)";
-  context.lineWidth = Math.max(3, width / 360);
+  context.lineWidth = Math.max(2.5, width / 240);
   context.lineCap = "round";
   context.lineJoin = "round";
-  context.shadowColor = "rgba(91, 199, 244, 0.5)";
-  context.shadowBlur = Math.max(4, width / 180);
   for (const [from, to] of POSE_CONNECTIONS) {
     const start = visible(from);
     const end = visible(to);
@@ -70,13 +79,12 @@ function drawPoseOverlay(canvas: HTMLCanvasElement | null, video: HTMLVideoEleme
     context.stroke();
   }
 
-  context.shadowBlur = Math.max(3, width / 240);
   context.fillStyle = "#e9fbff";
   for (const index of [7, 8, 11, 12, 13, 14, 15, 16, 23, 24]) {
     const point = visible(index);
     if (!point) continue;
     context.beginPath();
-    context.arc(point.x * width, point.y * height, Math.max(4, width / 220), 0, Math.PI * 2);
+    context.arc(point.x * width, point.y * height, Math.max(3.5, width / 170), 0, Math.PI * 2);
     context.fill();
   }
   context.restore();
@@ -96,6 +104,7 @@ interface ReachSample { angle: number; at: number }
 const REACH_REST_SAMPLES = 8;
 const REACH_STABLE_WINDOW = 7;
 const REACH_MIN_LIFT_DEGREES = 6;
+const REP_TOAST_MS = 2_000;
 
 function median(values: number[]): number {
   if (!values.length) return 0;
@@ -120,33 +129,151 @@ function stableReachEstimate(samples: ReachSample[]): number {
   return Math.round(highestStableAngle);
 }
 
-export function useSession(config: { mode: Mode; exercise: Exercise; side: Side; language: Language; maxTargetAngle?: number; baselineAngle?: number; patientProfile?: PatientProfile | null; checkins?: SessionCheckin[] }) {
+function landmarkInView(landmark: { x: number; y: number; visibility: number } | undefined, minVisibility: number): boolean {
+  return Boolean(
+    landmark
+    && Number.isFinite(landmark.x)
+    && Number.isFinite(landmark.y)
+    && landmark.visibility >= minVisibility
+    && landmark.x >= 0
+    && landmark.x <= 1
+    && landmark.y >= 0
+    && landmark.y <= 1,
+  );
+}
+
+function isSelectedArmVisible(frame: PoseFrame, side: Side): boolean {
+  const shoulderIndex = side === "left" ? 11 : 12;
+  const elbowIndex = side === "left" ? 13 : 14;
+  const wristIndex = side === "left" ? 15 : 16;
+  const shoulderWorld = frame.world[shoulderIndex];
+  const elbowWorld = frame.world[elbowIndex];
+  const wristWorld = frame.world[wristIndex];
+  return (
+    landmarkInView(frame.image[11], 0.5)
+    && landmarkInView(frame.image[12], 0.5)
+    && landmarkInView(frame.image[shoulderIndex], 0.5)
+    && landmarkInView(frame.image[elbowIndex], 0.5)
+    && Boolean(frame.image[wristIndex] && frame.image[wristIndex].visibility >= 0.5)
+    && Boolean(shoulderWorld && shoulderWorld.visibility >= 0.5 && elbowWorld && elbowWorld.visibility >= 0.5 && wristWorld && wristWorld.visibility >= 0.5)
+  );
+}
+
+type Vec3 = { x: number; y: number; z: number };
+const sub3 = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const dot3 = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
+const len3 = (v: Vec3): number => Math.hypot(v.x, v.y, v.z);
+const norm3 = (v: Vec3): Vec3 => {
+  const l = len3(v);
+  return l > 1e-6 ? { x: v.x / l, y: v.y / l, z: v.z / l } : { x: 0, y: 0, z: 0 };
+};
+const cross3 = (a: Vec3, b: Vec3): Vec3 => ({
+  x: a.y * b.z - a.z * b.y,
+  y: a.z * b.x - a.x * b.z,
+  z: a.x * b.y - a.y * b.x,
+});
+
+function measureWorldArmAngle(frame: PoseFrame, side: Side): number | null {
+  const shoulderIndex = side === "left" ? 11 : 12;
+  const elbowIndex = side === "left" ? 13 : 14;
+  const shoulder = frame.world[shoulderIndex];
+  const elbow = frame.world[elbowIndex];
+  const lShoulder = frame.world[11];
+  const rShoulder = frame.world[12];
+  const lHip = frame.world[23];
+  const rHip = frame.world[24];
+  if (!shoulder || !elbow || shoulder.visibility < 0.5 || elbow.visibility < 0.5) return null;
+  let torso: Vec3 = { x: 0, y: 1, z: 0 };
+  if (lShoulder && rShoulder && lHip && rHip
+    && lShoulder.visibility >= 0.5 && rShoulder.visibility >= 0.5
+    && lHip.visibility >= 0.5 && rHip.visibility >= 0.5) {
+    const sMid = { x: (lShoulder.x + rShoulder.x) / 2, y: (lShoulder.y + rShoulder.y) / 2, z: (lShoulder.z + rShoulder.z) / 2 };
+    const hMid = { x: (lHip.x + rHip.x) / 2, y: (lHip.y + rHip.y) / 2, z: (lHip.z + rHip.z) / 2 };
+    const candidate = sub3(hMid, sMid);
+    if (len3(candidate) > 1e-5) torso = candidate;
+  }
+  const arm = sub3(elbow, shoulder);
+  const denom = len3(torso) * len3(arm);
+  if (denom <= 1e-6) return null;
+  const cos = Math.max(-1, Math.min(1, dot3(torso, arm) / denom));
+  return Math.acos(cos) * 180 / Math.PI;
+}
+
+/** Detect whether the raised upper arm is oriented sideways (abduction) or forward (flexion) in 3D chest coordinates. */
+function detectRaiseDirectionMismatch(frame: PoseFrame, side: Side, expected: Exercise): boolean {
+  const lShoulder = frame.world[11];
+  const rShoulder = frame.world[12];
+  const activeShoulder = frame.world[side === "left" ? 11 : 12];
+  const activeElbow = frame.world[side === "left" ? 13 : 14];
+  const lHip = frame.world[23];
+  const rHip = frame.world[24];
+  if (!lShoulder || !rShoulder || !activeShoulder || !activeElbow
+    || lShoulder.visibility < 0.5 || rShoulder.visibility < 0.5
+    || activeShoulder.visibility < 0.5 || activeElbow.visibility < 0.5) {
+    return false;
+  }
+  let up: Vec3 = { x: 0, y: -1, z: 0 };
+  if (lHip && rHip && lHip.visibility >= 0.5 && rHip.visibility >= 0.5) {
+    const sMid = { x: (lShoulder.x + rShoulder.x) / 2, y: (lShoulder.y + rShoulder.y) / 2, z: (lShoulder.z + rShoulder.z) / 2 };
+    const hMid = { x: (lHip.x + rHip.x) / 2, y: (lHip.y + rHip.y) / 2, z: (lHip.z + rHip.z) / 2 };
+    const cand = sub3(sMid, hMid);
+    if (len3(cand) > 1e-5) up = norm3(cand);
+  }
+  const shoulderSpan = side === "left" ? sub3(lShoulder, rShoulder) : sub3(rShoulder, lShoulder);
+  const lateralRaw = {
+    x: shoulderSpan.x - up.x * dot3(shoulderSpan, up),
+    y: shoulderSpan.y - up.y * dot3(shoulderSpan, up),
+    z: shoulderSpan.z - up.z * dot3(shoulderSpan, up),
+  };
+  if (len3(lateralRaw) < 1e-4) return false;
+  const lateralAxis = norm3(lateralRaw);
+  const forwardAxis = norm3(cross3(up, lateralAxis));
+  const arm = sub3(activeElbow, activeShoulder);
+  const horiz = {
+    x: arm.x - up.x * dot3(arm, up),
+    y: arm.y - up.y * dot3(arm, up),
+    z: arm.z - up.z * dot3(arm, up),
+  };
+  const sideComp = dot3(horiz, lateralAxis);
+  const frontComp = Math.abs(dot3(horiz, forwardAxis));
+  if (expected === "front_raise") {
+    return sideComp > Math.max(0.05, frontComp * 1.25);
+  }
+  return frontComp > Math.max(0.05, sideComp * 1.25);
+}
+
+export function useSession(config: { userId?: string; mode: Mode; exercise: Exercise; side: Side; language: Language; maxTargetAngle?: number; baselineAngle?: number; patientProfile?: PatientProfile | null; checkins?: SessionCheckin[] }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const poseOverlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const posePromiseRef = useRef<ReturnType<typeof createPose> | null>(null);
+  const posePromiseRef = useRef<Promise<PoseDetector> | null>(null);
+  const poseInstanceRef = useRef<PoseDetector | null>(null);
   const calibratorRef = useRef<Calibrator | null>(null);
   const calibrationRef = useRef<Calibration | null>(null);
+  const sessionCalibrationRef = useRef<Calibration | null>(null);
   const trackerRef = useRef<RepTracker | null>(null);
   const repsRef = useRef<RepEvent[]>([]);
+  const completedRepNumberRef = useRef(0);
   const summaryRef = useRef<SessionSummary | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const sessionGenerationRef = useRef(0);
-  const historyKeyRef = useRef<string | null>(null);
+  const historyKeyRef = useRef<string | null>(config.userId ? `${HISTORY_KEY}.${config.userId}` : null);
   const reachStartedAtRef = useRef(0);
   const reachAngleSamplesRef = useRef<ReachSample[]>([]);
   const lastReachUiUpdateAtRef = useRef(0);
-  const movementStartRef = useRef<{ x: number; y: number; shoulderWidth: number; outwardSign: number } | null>(null);
   const completedSetsRef = useRef(0);
   const repsInSetRef = useRef(0);
   const restUntilRef = useRef(0);
-  const maxOutwardRef = useRef(0);
   const attemptMismatchRef = useRef(false);
-  const armAtRestRef = useRef(true);
+  const mismatchUntilRef = useRef(0);
+  const wrongHandUntilRef = useRef(0);
   const resetAngleRef = useRef(20);
   const startedAtRef = useRef(0);
   const lastUiUpdateAtRef = useRef(0);
+  const lastLeanSampleAtRef = useRef(0);
+  const lastRepCueUntilRef = useRef(0);
   const showPoseOverlayRef = useRef(true);
+
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>("idle");
   const [cameraFacingMode, setCameraFacingMode] = useState<"user" | "environment">(() => typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches ? "environment" : "user");
   const [poseOverlayEnabled, setPoseOverlayEnabled] = useState(true);
@@ -155,11 +282,13 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
   const [calibrating, setCalibrating] = useState(false);
   const [calibrationProgress, setCalibrationProgress] = useState(0);
   const [calibrationReady, setCalibrationReady] = useState(false);
+  const [calibrationHint, setCalibrationHint] = useState<"low_visibility" | "moved" | null>(null);
   const [measuringReach, setMeasuringReach] = useState(false);
   const [reachProgress, setReachProgress] = useState(0);
   const [measuredReach, setMeasuredReach] = useState(0);
   const [reachReady, setReachReady] = useState(false);
   const [exerciseMismatch, setExerciseMismatch] = useState(false);
+  const [wrongHand, setWrongHand] = useState<"left_for_right" | "right_for_left" | null>(null);
   const [completedSets, setCompletedSets] = useState(0);
   const [repsInSet, setRepsInSet] = useState(0);
   const [restSecondsLeft, setRestSecondsLeft] = useState(0);
@@ -175,11 +304,13 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
   const [trueReps, setTrueReps] = useState(0);
   const [blockedReps, setBlockedReps] = useState(0);
   const [armAngle, setArmAngle] = useState(0);
+  const [armVisible, setArmVisible] = useState(false);
   const [reps, setReps] = useState<RepEvent[]>([]);
   const [leanHistory, setLeanHistory] = useState<number[]>([]);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
-  const [history, setHistory] = useState<SessionSummary[]>([]);
+  const [history, setHistory] = useState<SessionSummary[]>(() => readHistory(config.userId ? `${HISTORY_KEY}.${config.userId}` : null));
   const [audioWarning, setAudioWarning] = useState(false);
+
   const patientPlan = useMemo(() => makePatientPlan({
     profile: config.patientProfile ?? null,
     measuredReach: measuredReach || config.baselineAngle || 0,
@@ -189,10 +320,23 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     checkins: config.checkins ?? [],
   }), [config.baselineAngle, config.checkins, config.exercise, config.mode, config.patientProfile, history, measuredReach]);
 
+  const configRef = useRef(config);
+  configRef.current = config;
+  const calibratingRef = useRef(calibrating);
+  calibratingRef.current = calibrating;
+  const measuringReachRef = useRef(measuringReach);
+  measuringReachRef.current = measuringReach;
+  const runningRef = useRef(running);
+  runningRef.current = running;
+  const targetAngleRef = useRef(targetAngle);
+  targetAngleRef.current = targetAngle;
+  const patientPlanRef = useRef(patientPlan);
+  patientPlanRef.current = patientPlan;
+
   const attachVideo = useCallback((node: HTMLVideoElement | null) => {
     videoRef.current = node;
     if (node && streamRef.current) {
-      node.srcObject = streamRef.current;
+      if (node.srcObject !== streamRef.current) node.srcObject = streamRef.current;
       void node.play().catch(() => undefined);
     }
   }, []);
@@ -208,11 +352,27 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     });
   }, []);
 
-  async function playFeedbackCue(key: MessageKey) {
-    const result = await playCue(config.language, key);
-    if (config.language === "ta" && result === "unavailable") setAudioWarning(true);
+  const playFeedbackCue = useCallback(async (key: MessageKey) => {
+    const result = await playCue(configRef.current.language, key);
+    if (configRef.current.language === "ta" && result === "unavailable") setAudioWarning(true);
     else if (result === "played") setAudioWarning(false);
-  }
+  }, []);
+
+  const preloadPose = useCallback(() => {
+    if (!posePromiseRef.current) {
+      posePromiseRef.current = loadPoseModule()
+        .then(({ createPose }) => createPose())
+        .then((detector) => {
+          poseInstanceRef.current = detector;
+          return detector;
+        })
+        .catch((error: unknown) => {
+          posePromiseRef.current = null;
+          throw error;
+        });
+    }
+    return posePromiseRef.current;
+  }, []);
 
   async function startCamera(facingMode = cameraFacingMode): Promise<boolean> {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -223,12 +383,25 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
 
     setCameraStatus("requesting");
     setVisionError(false);
+    // Stop any previous camera handle first so single-consumer camera drivers can reopen cleanly.
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
-      });
-      streamRef.current?.getTracks().forEach((track) => track.stop());
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        });
+      } catch (firstError) {
+        const firstName = firstError instanceof DOMException ? firstError.name : "";
+        if (firstName === "NotAllowedError" || firstName === "SecurityError" || firstName === "NotFoundError" || firstName === "DevicesNotFoundError") {
+          throw firstError;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 150));
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+      }
       streamRef.current = stream;
       const actualFacingMode = stream.getVideoTracks()[0]?.getSettings().facingMode;
       if (actualFacingMode === "user" || actualFacingMode === "environment") setCameraFacingMode(actualFacingMode);
@@ -262,9 +435,15 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
   function startCalibration() {
     if (cameraStatus !== "ready" || !streamRef.current) return false;
     calibrationRef.current = null;
+    sessionCalibrationRef.current = null;
     calibratorRef.current = new Calibrator();
+    calibratingRef.current = true;
+    lastUiUpdateAtRef.current = 0;
+    setArmAngle(0);
+    setArmVisible(false);
     setCalibrationProgress(0);
     setCalibrationReady(false);
+    setCalibrationHint(null);
     // Keep the first-visit baseline for comparison, but require a fresh range
     // check before every session so today's plan uses today's comfortable reach.
     setReachReady(false);
@@ -281,6 +460,7 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     reachStartedAtRef.current = performance.now();
     reachAngleSamplesRef.current = [];
     lastReachUiUpdateAtRef.current = 0;
+    measuringReachRef.current = true;
     setMeasuredReach(0);
     setReachProgress(0);
     setReachReady(false);
@@ -290,11 +470,17 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
   }
 
   function stopCamera() {
+    calibratingRef.current = false;
+    measuringReachRef.current = false;
+    runningRef.current = false;
     setCalibrating(false);
     setMeasuringReach(false);
     setRunning(false);
+    setCalibrationHint(null);
     restUntilRef.current = 0;
     setRestSecondsLeft(0);
+    setArmVisible(false);
+    setArmAngle(0);
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -317,45 +503,61 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     const updatedSummary = { ...currentSummary, reps: currentSummary.reps.map((item) => item.index === rep.index ? labeledRep : item) };
     summaryRef.current = updatedSummary;
     setSummary(updatedSummary);
+    if (updatedSummary.reps.length === 0) return;
     const historyKey = historyKeyRef.current;
     const updatedHistory = readHistory(historyKey).map((item) => item.id === updatedSummary.id ? updatedSummary : item);
     try { if (historyKey) localStorage.setItem(historyKey, JSON.stringify(updatedHistory)); } catch { /* keep in-memory history */ }
     setHistory((items) => items.map((item) => item.id === updatedSummary.id ? updatedSummary : item));
-    void saveSession(updatedSummary).catch(() => setHistorySyncError(true));
+    void saveSession(updatedSummary).then(() => setHistorySyncError(false)).catch(() => setHistorySyncError(true));
   }
 
-  function createTracker(runGeneration: number, sessionTarget: number) {
-    const preset = PRESETS[config.mode][config.exercise];
+  const createTracker = useCallback((runGeneration: number, sessionTarget: number) => {
+    const activeConfig = configRef.current;
+    const preset = PRESETS[activeConfig.mode][activeConfig.exercise];
     return new RepTracker({ ...preset, targetAngle: sessionTarget, resetAngle: resetAngleRef.current }, (rep) => {
-      if (attemptMismatchRef.current) {
-        setExerciseMismatch(true);
+      if (attemptMismatchRef.current || wrongHandUntilRef.current > Date.now()) {
+        if (attemptMismatchRef.current) setExerciseMismatch(true);
         return;
       }
-      repsRef.current = [...repsRef.current, rep];
+      const numberedRep: RepEvent = { ...rep, index: ++completedRepNumberRef.current };
+      repsRef.current = [...repsRef.current, numberedRep];
       setReps(repsRef.current);
       void loadClassifier().then(({ predictRep }) => {
         if (sessionGenerationRef.current !== runGeneration) return;
-        applyModelLabel(rep, predictRep(rep).label, runGeneration);
+        applyModelLabel(numberedRep, predictRep(numberedRep).label, runGeneration);
       }).catch(() => setModelStatus("unavailable"));
-      if (!rep.valid) {
+
+      if (!numberedRep.valid) {
         setBlockedReps((count) => count + 1);
-        void playFeedbackCue("rep_blocked");
+        const blockedCue: MessageKey = numberedRep.reasons.length > 0 ? "rep_blocked" : "lift_higher";
+        lastRepCueUntilRef.current = Date.now() + REP_TOAST_MS;
+        setMessage(blockedCue);
+        void playFeedbackCue(blockedCue);
         return;
       }
+
       setTrueReps((count) => count + 1);
+      lastRepCueUntilRef.current = Date.now() + REP_TOAST_MS;
+      setMessage("rep_counted");
+      const plan = patientPlanRef.current;
+      const targetReps = plan?.status === "ready" ? plan.reps : 10;
+      const targetSets = plan?.status === "ready" ? plan.sets : 1;
+      const restSeconds = plan?.status === "ready" ? plan.restSeconds : 45;
       const nextRepCount = repsInSetRef.current + 1;
-      if (nextRepCount >= patientPlan!.reps) {
+      if (nextRepCount >= targetReps) {
         repsInSetRef.current = 0;
         setRepsInSet(0);
         const nextSetCount = completedSetsRef.current + 1;
         completedSetsRef.current = nextSetCount;
         setCompletedSets(nextSetCount);
-        if (nextSetCount >= patientPlan!.sets) {
+        if (nextSetCount >= targetSets) {
+          // Mark target reached without auto-exiting; keep counting until user clicks End session.
           setDoseComplete(true);
-          setRunning(false);
         } else {
-          restUntilRef.current = Date.now() + patientPlan!.restSeconds * 1000;
-          setRestSecondsLeft(patientPlan!.restSeconds);
+          restUntilRef.current = Date.now() + restSeconds * 1000;
+          setRestSecondsLeft(restSeconds);
+          setPhase("rest");
+          setLight("green");
         }
       } else {
         repsInSetRef.current = nextRepCount;
@@ -363,10 +565,11 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
       }
       void playFeedbackCue("rep_counted");
     });
-  }
+  }, [playFeedbackCue]);
 
   function startSession() {
-    if (!calibrationRef.current || !calibrationReady || !reachReady || measuringReach || !streamRef.current || cameraStatus !== "ready" || patientPlan?.status !== "ready" || !patientPlan.exercises.includes(config.exercise)) return false;
+    const plan = patientPlanRef.current;
+    if (!calibrationRef.current || !calibrationReady || !reachReady || measuringReach || !streamRef.current || cameraStatus !== "ready" || plan?.status !== "ready" || !plan.exercises.includes(config.exercise)) return false;
     startedAtRef.current = Date.now();
     sessionGenerationRef.current += 1;
     const runGeneration = sessionGenerationRef.current;
@@ -374,7 +577,12 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     summaryRef.current = null;
     setLatestModelLabel(null);
     lastUiUpdateAtRef.current = 0;
+    lastLeanSampleAtRef.current = 0;
+    lastRepCueUntilRef.current = 0;
+    completedRepNumberRef.current = 0;
     repsRef.current = [];
+    // Clone calibration so feature EMA smoothing starts clean for this session.
+    sessionCalibrationRef.current = { ...calibrationRef.current };
     setTrueReps(0);
     setBlockedReps(0);
     setArmAngle(0);
@@ -387,14 +595,15 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     const preset = PRESETS[config.mode][config.exercise];
     const personalCap = config.maxTargetAngle ?? preset.targetAngle;
     const safeObservedCap = Math.max(1, Math.min(measuredReach, personalCap));
-    const sessionTarget = Math.min(patientPlan.targetAngle, safeObservedCap);
-    resetAngleRef.current = Math.min(PRESETS[config.mode][config.exercise].resetAngle, Math.max(2, sessionTarget * 0.4));
+    const sessionTarget = Math.min(plan.targetAngle, safeObservedCap);
+    resetAngleRef.current = Math.min(preset.resetAngle, Math.max(4, Math.round(sessionTarget * 0.5)));
+    targetAngleRef.current = sessionTarget;
     setTargetAngle(sessionTarget);
-    movementStartRef.current = null;
-    maxOutwardRef.current = 0;
     attemptMismatchRef.current = false;
-    armAtRestRef.current = true;
+    mismatchUntilRef.current = 0;
+    wrongHandUntilRef.current = 0;
     setExerciseMismatch(false);
+    setWrongHand(null);
     completedSetsRef.current = 0;
     repsInSetRef.current = 0;
     restUntilRef.current = 0;
@@ -403,11 +612,13 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     setRestSecondsLeft(0);
     setDoseComplete(false);
     trackerRef.current = createTracker(runGeneration, sessionTarget);
+    runningRef.current = true;
     setRunning(true);
     return true;
   }
 
   function finishSession() {
+    runningRef.current = false;
     setRunning(false);
     restUntilRef.current = 0;
     setRestSecondsLeft(0);
@@ -415,18 +626,23 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     setPhase("complete");
     const completedReps = repsRef.current;
     const derived = summarizeReps(completedReps);
+    const activeConfig = configRef.current;
     const nextSummary: SessionSummary = {
       id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}`,
       startedAt: startedAtRef.current || Date.now(),
-      mode: config.mode,
-      exercise: config.exercise,
-      lang: config.language,
+      mode: activeConfig.mode,
+      exercise: activeConfig.exercise,
+      lang: activeConfig.language,
       reps: completedReps,
       ...derived,
     };
     setSummary(nextSummary);
     summaryRef.current = nextSummary;
     sessionIdRef.current = nextSummary.id;
+    setHistorySyncError(false);
+
+    if (completedReps.length === 0) return;
+
     const historyKey = historyKeyRef.current;
     const updatedHistory = [nextSummary, ...readHistory(historyKey)].slice(0, 30);
     try {
@@ -435,7 +651,6 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
       // Keep the in-memory summary available if local storage is unavailable.
     }
     setHistory(updatedHistory);
-    setHistorySyncError(false);
     void saveSession(nextSummary).then(() => listSessions()).then((saved) => {
       setHistory(saved);
     }).catch(() => {
@@ -447,6 +662,8 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     sessionGenerationRef.current += 1;
     summaryRef.current = null;
     sessionIdRef.current = null;
+    completedRepNumberRef.current = 0;
+    runningRef.current = false;
     setRunning(false);
     setDoseComplete(false);
     completedSetsRef.current = 0;
@@ -458,15 +675,65 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     setSummary(null);
     setPhase("ready");
     setLight("green");
+    setMessage("good_form");
     setArmAngle(0);
+    setExerciseMismatch(false);
+    setWrongHand(null);
+    attemptMismatchRef.current = false;
+    mismatchUntilRef.current = 0;
+    wrongHandUntilRef.current = 0;
     repsRef.current = [];
     trackerRef.current = null;
+    sessionCalibrationRef.current = null;
   }
+
+  function markSessionSynced() {
+    setHistorySyncError(false);
+  }
+
+  function skipRest() {
+    if (!runningRef.current || restUntilRef.current <= 0) return;
+    restUntilRef.current = 0;
+    setRestSecondsLeft(0);
+    setPhase("ready");
+    setLight("green");
+    trackerRef.current = createTracker(sessionGenerationRef.current, targetAngleRef.current);
+    attemptMismatchRef.current = false;
+    mismatchUntilRef.current = 0;
+    wrongHandUntilRef.current = 0;
+    setExerciseMismatch(false);
+    setWrongHand(null);
+  }
+
+  // Independent rest-period countdown so stepping away from the camera never freezes rest.
+  useEffect(() => {
+    if (!running || restSecondsLeft <= 0) return;
+    const timer = window.setInterval(() => {
+      if (restUntilRef.current <= 0) return;
+      const remaining = Math.max(0, Math.ceil((restUntilRef.current - Date.now()) / 1000));
+      if (remaining > 0) {
+        setRestSecondsLeft((current) => current === remaining ? current : remaining);
+        return;
+      }
+      restUntilRef.current = 0;
+      setRestSecondsLeft(0);
+      setPhase("ready");
+      setLight("green");
+      trackerRef.current = createTracker(sessionGenerationRef.current, targetAngleRef.current);
+      attemptMismatchRef.current = false;
+      mismatchUntilRef.current = 0;
+      wrongHandUntilRef.current = 0;
+      setExerciseMismatch(false);
+      setWrongHand(null);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [createTracker, restSecondsLeft > 0, running]);
 
   useEffect(() => {
     let cancelled = false;
     let generation = 0;
-    const loadAccountHistory = async () => {
+    let loadedUserId: string | undefined = undefined;
+    const loadAccountHistory = async (force = false) => {
       const run = ++generation;
       if (!supabase) {
         historyKeyRef.current = null;
@@ -480,10 +747,14 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
         const key = userId ? `${HISTORY_KEY}.${userId}` : null;
         historyKeyRef.current = key;
         if (!userId) {
+          loadedUserId = undefined;
           setHistory([]);
           return;
         }
+        if (!force && loadedUserId === userId) return;
+        loadedUserId = userId;
         const local = readHistory(key);
+        if (local.length > 0) setHistory(local);
         const saved = await listSessions();
         if (cancelled || run !== generation) return;
         const byId = new Map([...saved, ...local].map((item) => [item.id, item]));
@@ -494,16 +765,19 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
         if (!cancelled && run === generation) setHistory(readHistory(historyKeyRef.current));
       }
     };
-    void loadAccountHistory();
-    const subscription = supabase?.auth.onAuthStateChange(() => {
-      // Defer Supabase calls until after its auth callback returns.
-      window.setTimeout(() => { void loadAccountHistory(); }, 0);
+    void loadAccountHistory(true);
+    const subscription = supabase?.auth.onAuthStateChange((event, authSession) => {
+      const nextId = authSession?.user.id;
+      if (event === "SIGNED_OUT" || (event === "SIGNED_IN" && nextId !== loadedUserId)) {
+        // Defer Supabase calls until after its auth callback returns.
+        window.setTimeout(() => { void loadAccountHistory(true); }, 0);
+      }
     }).data.subscription;
     return () => {
       cancelled = true;
       subscription?.unsubscribe();
     };
-  }, []);
+  }, [config.userId]);
 
   useEffect(() => {
     if (cameraStatus !== "ready") return;
@@ -512,8 +786,7 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
 
     async function beginFrameLoop() {
       try {
-        posePromiseRef.current ??= createPose();
-        const pose = await posePromiseRef.current;
+        const pose = await preloadPose();
         if (cancelled) return;
 
         const processFrame = (timestamp: number) => {
@@ -522,114 +795,125 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
           if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
             const frame = pose.detect(video, timestamp);
             drawPoseOverlay(poseOverlayCanvasRef.current, video, frame, showPoseOverlayRef.current);
-            if (frame && calibrating && !calibrationRef.current && calibratorRef.current) {
-              const result = calibratorRef.current.push(frame, config.side);
+            const activeSide = configRef.current.side;
+            const activeExercise = configRef.current.exercise;
+            const selectedArmVisible = frame ? isSelectedArmVisible(frame, activeSide) : false;
+
+            if (frame && calibratingRef.current && !calibrationRef.current && calibratorRef.current) {
+              const result = calibratorRef.current.push(frame, activeSide);
               const progress = Math.round(result.progress * 100);
               setCalibrationProgress((current) => current === progress ? current : progress);
+              setCalibrationHint(null);
               if (result.done && result.cal) {
                 calibrationRef.current = result.cal;
+                calibratingRef.current = false;
+                setCalibrationHint(null);
                 setCalibrationReady(true);
                 setCalibrating(false);
               }
             }
 
-            if (measuringReach && calibrationRef.current) {
-              if (frame) {
-                const features = computeFeatures(frame, calibrationRef.current);
-                if (features.visible && Number.isFinite(features.armAngle)) {
-                  reachAngleSamplesRef.current.push({ angle: features.armAngle, at: timestamp });
+            if (!runningRef.current && timestamp - lastUiUpdateAtRef.current >= 120) {
+              lastUiUpdateAtRef.current = timestamp;
+              if (frame && calibrationRef.current && selectedArmVisible) {
+                const calibrated = computeFeatures(frame, calibrationRef.current);
+                if (calibrated.visible && Number.isFinite(calibrated.armAngle)) {
+                  setArmVisible(true);
+                  setArmAngle(Math.round(calibrated.armAngle));
+                } else {
+                  setArmVisible(false);
+                  setArmAngle(0);
                 }
-              }
-              const elapsed = timestamp - reachStartedAtRef.current;
-              const progress = Math.min(100, Math.round((elapsed / 10_000) * 100));
-              setReachProgress((current) => current === progress ? current : progress);
-              if (timestamp - lastReachUiUpdateAtRef.current >= 120 && reachAngleSamplesRef.current.length >= REACH_REST_SAMPLES + REACH_STABLE_WINDOW) {
-                lastReachUiUpdateAtRef.current = timestamp;
-                setMeasuredReach(stableReachEstimate(reachAngleSamplesRef.current));
-              }
-              if (elapsed >= 10_000) {
-                const angle = stableReachEstimate(reachAngleSamplesRef.current);
-                setMeasuredReach(angle);
-                setReachReady(angle > 0);
-                setMeasuringReach(false);
-                if (angle <= 0) setVisionError(true);
+              } else {
+                setArmVisible(false);
+                setArmAngle(0);
               }
             }
 
-            if (frame && running && calibrationRef.current && trackerRef.current) {
-              if (restUntilRef.current > 0) {
-                const remaining = Math.max(0, Math.ceil((restUntilRef.current - Date.now()) / 1000));
-                if (remaining > 0) {
-                  setRestSecondsLeft((current) => current === remaining ? current : remaining);
-                  setPhase("rest");
-                  setLight("green");
-                  frameId = window.requestAnimationFrame(processFrame);
-                  return;
-                }
-                restUntilRef.current = 0;
-                setRestSecondsLeft(0);
-                trackerRef.current = createTracker(sessionGenerationRef.current, targetAngle);
-                armAtRestRef.current = true;
-                movementStartRef.current = null;
-              }
+            if (measuringReachRef.current && calibrationRef.current && frame && selectedArmVisible) {
               const features = computeFeatures(frame, calibrationRef.current);
-              const shoulderIndex = config.side === "left" ? 11 : 12;
-              const wristIndex = config.side === "left" ? 15 : 16;
-              const shoulder = frame.image[shoulderIndex];
-              const wrist = frame.image[wristIndex];
-              const leftShoulder = frame.image[11];
-              const rightShoulder = frame.image[12];
-              if (shoulder?.visibility >= 0.5 && wrist?.visibility >= 0.5 && leftShoulder?.visibility >= 0.5 && rightShoulder?.visibility >= 0.5) {
-                if (armAtRestRef.current && features.armAngle > resetAngleRef.current + 4) {
-                  armAtRestRef.current = false;
-                  maxOutwardRef.current = 0;
-                  attemptMismatchRef.current = false;
-                  setExerciseMismatch(false);
-                }
-                if (!armAtRestRef.current && movementStartRef.current) {
-                  const start = movementStartRef.current;
-                  const outward = Math.max(0, ((wrist.x - start.x) * start.outwardSign) / start.shoulderWidth);
-                  maxOutwardRef.current = Math.max(maxOutwardRef.current, outward);
-                  const vertical = Math.max(0, (start.y - wrist.y) / start.shoulderWidth);
-                  if (config.exercise === "front_raise" && features.armAngle >= 35 && outward >= 0.32 && outward >= vertical * 0.45) {
-                    attemptMismatchRef.current = true;
-                    setExerciseMismatch(true);
-                  } else if (config.exercise === "side_raise" && features.armAngle >= Math.max(35, targetAngle * 0.6) && maxOutwardRef.current < 0.18) {
-                    attemptMismatchRef.current = true;
-                    setExerciseMismatch(true);
-                  }
+              if (features.visible && Number.isFinite(features.armAngle)) {
+                reachAngleSamplesRef.current.push({ angle: features.armAngle, at: timestamp });
+              }
+            }
+
+            const sessionCal = sessionCalibrationRef.current ?? calibrationRef.current;
+            if (frame && runningRef.current && sessionCal && trackerRef.current && restUntilRef.current === 0) {
+              const rawFeatures = computeFeatures(frame, sessionCal);
+              const features = rawFeatures.visible && selectedArmVisible ? rawFeatures : { ...rawFeatures, visible: false };
+              const otherSide: Side = activeSide === "left" ? "right" : "left";
+              const otherArmInView = isSelectedArmVisible(frame, otherSide);
+              const otherArmAngle = otherArmInView ? measureWorldArmAngle(frame, otherSide) : null;
+              const wrongHandThreshold = Math.max(26, Math.round(targetAngleRef.current * 0.65));
+              const selectedResting = !features.visible || features.armAngle <= Math.max(resetAngleRef.current + 5, 24);
+              const raisingWrongHand = otherArmAngle !== null && otherArmAngle >= wrongHandThreshold && selectedResting;
+
+              if (raisingWrongHand) {
+                wrongHandUntilRef.current = Date.now() + 2_500;
+                setWrongHand(otherSide === "left" ? "left_for_right" : "right_for_left");
+              } else if (Date.now() >= wrongHandUntilRef.current || (features.visible && features.armAngle > Math.max(resetAngleRef.current + 6, 26))) {
+                wrongHandUntilRef.current = 0;
+                setWrongHand((current) => current ? null : current);
+              }
+
+              const directionCheckMin = Math.min(28, Math.max(20, Math.round(targetAngleRef.current * 0.65)));
+              if (features.visible && features.armAngle >= directionCheckMin) {
+                if (detectRaiseDirectionMismatch(frame, activeSide, activeExercise)) {
+                  attemptMismatchRef.current = true;
+                  mismatchUntilRef.current = Date.now() + 2_500;
+                  setExerciseMismatch(true);
                 }
               }
+
               const update = trackerRef.current.update(features);
               if (update.message) {
                 setMessage(update.message);
-                if (!(["rep_counted", "rep_blocked"] as MessageKey[]).includes(update.message)) {
+                if (update.message === "rep_counted" || update.message === "rep_blocked" || update.message === "lift_higher") {
+                  lastRepCueUntilRef.current = Date.now() + REP_TOAST_MS;
+                } else {
                   void playFeedbackCue(update.message);
                 }
+              } else if (update.light === "green" && Date.now() >= lastRepCueUntilRef.current) {
+                setMessage((current) => current === "good_form" ? current : "good_form");
               }
+
+              const alertBorder = attemptMismatchRef.current || wrongHandUntilRef.current > Date.now();
               if (timestamp - lastUiUpdateAtRef.current >= 120) {
                 lastUiUpdateAtRef.current = timestamp;
-                setArmAngle(Math.round(features.armAngle));
+                setArmVisible(features.visible && Number.isFinite(features.armAngle));
+                setArmAngle(features.visible && Number.isFinite(features.armAngle) ? Math.round(features.armAngle) : 0);
                 setPhase(update.phase.toLowerCase());
-                setLight(update.light);
-                if (features.visible) {
-                  setLeanHistory((points) => [...points.slice(-29), Math.abs(features.trunkLean)]);
+                setLight(alertBorder ? "red" : update.light);
+              }
+              if (features.visible && timestamp - lastLeanSampleAtRef.current >= 500) {
+                lastLeanSampleAtRef.current = timestamp;
+                setLeanHistory((points) => [...points.slice(-299), Math.abs(features.trunkLean)]);
+              }
+
+              if (update.phase === "IDLE") {
+                attemptMismatchRef.current = false;
+                if (Date.now() >= mismatchUntilRef.current) {
+                  setExerciseMismatch((current) => current ? false : current);
                 }
               }
-              if (features.armAngle <= resetAngleRef.current + 4
-                && shoulder?.visibility >= 0.5 && wrist?.visibility >= 0.5
-                && leftShoulder?.visibility >= 0.5 && rightShoulder?.visibility >= 0.5) {
-                const midpoint = (leftShoulder.x + rightShoulder.x) / 2;
-                movementStartRef.current = {
-                  x: wrist.x,
-                  y: wrist.y,
-                  shoulderWidth: Math.max(0.001, Math.abs(rightShoulder.x - leftShoulder.x)),
-                  outwardSign: shoulder.x < midpoint ? -1 : 1,
-                };
-                armAtRestRef.current = true;
-                maxOutwardRef.current = 0;
-                attemptMismatchRef.current = false;
-              }
+            }
+          }
+          if (measuringReachRef.current && calibrationRef.current) {
+            const elapsed = Math.max(0, timestamp - reachStartedAtRef.current);
+            const progress = Math.min(100, Math.round((elapsed / 10_000) * 100));
+            setReachProgress((current) => current === progress ? current : progress);
+            if (timestamp - lastReachUiUpdateAtRef.current >= 120 && reachAngleSamplesRef.current.length >= REACH_REST_SAMPLES + REACH_STABLE_WINDOW) {
+              lastReachUiUpdateAtRef.current = timestamp;
+              setMeasuredReach(stableReachEstimate(reachAngleSamplesRef.current));
+            }
+            if (elapsed >= 10_000) {
+              const angle = stableReachEstimate(reachAngleSamplesRef.current);
+              measuringReachRef.current = false;
+              setReachProgress(100);
+              setMeasuredReach(angle);
+              setReachReady(angle > 0);
+              setMeasuringReach(false);
+              if (angle <= 0) setVisionError(true);
             }
           }
           frameId = window.requestAnimationFrame(processFrame);
@@ -639,9 +923,13 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
       } catch {
         if (cancelled) return;
         posePromiseRef.current = null;
+        calibratingRef.current = false;
+        measuringReachRef.current = false;
+        runningRef.current = false;
         setVisionError(true);
         setCameraError("visionError");
         setCalibrating(false);
+        setMeasuringReach(false);
         setRunning(false);
       }
     }
@@ -651,10 +939,21 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
       cancelled = true;
       window.cancelAnimationFrame(frameId);
     };
-  }, [calibrating, cameraStatus, config.exercise, config.language, config.mode, config.side, measuringReach, running, targetAngle]);
+  }, [cameraStatus, playFeedbackCue, preloadPose]);
 
-  useEffect(() => () => {
-    streamRef.current?.getTracks().forEach((track) => track.stop());
+  useEffect(() => {
+    const releaseMedia = () => {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    };
+    window.addEventListener("pagehide", releaseMedia);
+    return () => {
+      window.removeEventListener("pagehide", releaseMedia);
+      releaseMedia();
+      poseInstanceRef.current?.close();
+      poseInstanceRef.current = null;
+      posePromiseRef.current = null;
+    };
   }, []);
 
   return {
@@ -670,11 +969,13 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     calibrating,
     calibrationProgress,
     calibrationReady,
+    calibrationHint,
     measuringReach,
     reachProgress,
     measuredReach,
     reachReady,
     exerciseMismatch,
+    wrongHand,
     patientPlan,
     audioWarning,
     completedSets,
@@ -683,8 +984,10 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     doseComplete,
     targetAngle,
     historySyncError,
+    markSessionSynced,
     modelStatus,
     latestModelLabel,
+    preloadPose,
     startCamera,
     startCalibration,
     startReachAssessment,
@@ -696,6 +999,7 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     trueReps,
     blockedReps,
     armAngle,
+    armVisible,
     reps,
     leanHistory,
     summary,
@@ -703,5 +1007,6 @@ export function useSession(config: { mode: Mode; exercise: Exercise; side: Side;
     startSession,
     finishSession,
     resetSession,
+    skipRest,
   };
 }

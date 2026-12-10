@@ -7,12 +7,12 @@ export type CueKey = CoreMessageKey;
 const cueText: Record<CueKey, UiMessageKey> = {
   good_form: "goodForm",
   keep_shoulders_down: "keepShouldersDown",
-  lean_left: "straightenBack",
-  lean_right: "straightenBack",
+  lean_left: "leanLeft",
+  lean_right: "leanRight",
   straighten_back: "straightenBack",
   lift_higher: "liftHigher",
   rep_counted: "goodForm",
-  rep_blocked: "straightenBack",
+  rep_blocked: "repBlocked",
   move_into_view: "moveIntoView",
 };
 
@@ -20,6 +20,10 @@ const lastCueAt = new Map<CueKey, number>();
 let lastSpokenAt = 0;
 let audioUnlocked = false;
 let voiceListPromise: Promise<SpeechSynthesisVoice[]> | null = null;
+
+export function isAudioUnlocked(): boolean {
+  return audioUnlocked;
+}
 
 /** Call from a user gesture so mobile browsers can play later cues. */
 export async function unlockAudio(): Promise<void> {
@@ -44,6 +48,7 @@ export async function unlockAudio(): Promise<void> {
 }
 
 function loadVoices(): Promise<SpeechSynthesisVoice[]> {
+  if (!("speechSynthesis" in window)) return Promise.resolve([]);
   const speech = window.speechSynthesis;
   const available = speech.getVoices();
   if (available.length) return Promise.resolve(available);
@@ -61,7 +66,7 @@ function loadVoices(): Promise<SpeechSynthesisVoice[]> {
   return voiceListPromise!;
 }
 
-async function speakFallback(language: Language, key: CueKey): Promise<boolean> {
+async function speakCue(language: Language, key: CueKey): Promise<boolean> {
   if (!("speechSynthesis" in window)) return false;
   const speech = window.speechSynthesis;
   const voices = await loadVoices();
@@ -71,29 +76,33 @@ async function speakFallback(language: Language, key: CueKey): Promise<boolean> 
   if (!voice) return false;
 
   return new Promise((resolve) => {
+    let settled = false;
+    const settle = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = window.setTimeout(() => settle(false), 2500);
     const utterance = new SpeechSynthesisUtterance(t(language, cueText[key]));
     utterance.lang = language === "ta" ? "ta-IN" : "en-IN";
     utterance.voice = voice;
-    utterance.onstart = () => resolve(true);
-    utterance.onerror = () => resolve(false);
+    utterance.onstart = () => settle(true);
+    utterance.onerror = () => settle(false);
     speech.speak(utterance);
   });
 }
 
-/** Plays a recorded cue when present and falls back to a browser voice. */
+/** Speaks a movement or form cue using the browser speech synthesizer. */
 export async function playCue(language: Language, key: CueKey): Promise<"played" | "unavailable" | "suppressed"> {
   if (!audioUnlocked || typeof window === "undefined") return "unavailable";
   const now = Date.now();
   if (now - lastSpokenAt < 4_000 || now - (lastCueAt.get(key) ?? 0) < 8_000) return "suppressed";
 
-  lastSpokenAt = now;
-  lastCueAt.set(key, now);
-
-  try {
-    const audio = new Audio(`/audio/${language}/${key}.mp3`);
-    await audio.play();
-    return "played";
-  } catch {
-    return await speakFallback(language, key) ? "played" : "unavailable";
-  }
+  const played = await speakCue(language, key);
+  if (!played) return "unavailable";
+  const spokenAt = Date.now();
+  lastSpokenAt = spokenAt;
+  lastCueAt.set(key, spokenAt);
+  return "played";
 }

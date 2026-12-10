@@ -43,15 +43,16 @@ export function makePatientPlan(input: {
     .filter((item): item is { session: SessionSummary; checkin: SessionCheckin } => Boolean(item.checkin))
     .sort((a, b) => b.session.startedAt - a.session.startedAt)
     .slice(0, 3);
-  // The baseline and historical best are reference points, not today's capacity.
+  // Safety and condition pauses take precedence over reach measurement.
+  if (reportedCap <= 0 || profile.redFlags || profile.therapistRestriction || profile.painToday >= 7 || (profile.condition !== "stroke" && profile.condition !== "frozen")) {
+    return { status: "paused", level: 1, exercises: ["front_raise"], maxReach: 0, targetAngle: 0, reps: 0, sets: 0, restSeconds: 0, adjustment: profile.painToday >= 7 ? "pain" : "hold" };
+  }
+  // If the selected arm has not been measured yet (initial visit or switched side), prompt a range check.
+  if (input.measuredReach <= 0) {
+    return { status: "assessment", level: 1, exercises: ["front_raise"], maxReach: 0, targetAngle: 0, reps: 0, sets: 0, restSeconds: 0, adjustment: "initial" };
+  }
   // Use the fresh camera assessment so a lower reach can reduce the plan immediately.
   const maxReach = Math.max(0, Math.min(reportedCap, input.measuredReach));
-  if (maxReach <= 0 || profile.redFlags || profile.therapistRestriction || profile.painToday >= 7 || (profile.condition !== "stroke" && profile.condition !== "frozen")) {
-    return { status: "paused", level: 1, exercises: ["front_raise"], maxReach, targetAngle: 0, reps: 0, sets: 0, restSeconds: 0, adjustment: profile.painToday >= 7 ? "pain" : "hold" };
-  }
-  if (!profile.baselineRecordedAt || input.measuredReach <= 0) {
-    return { status: "assessment", level: 1, exercises: ["front_raise"], maxReach, targetAngle: 0, reps: 0, sets: 0, restSeconds: 0, adjustment: "initial" };
-  }
 
   const level: PatientPlan["level"] = maxReach < 45 ? 1 : maxReach < 90 ? 2 : maxReach <= 120 ? 3 : 4;
   // Only movements supported by the current pose and rep-counting pipeline are prescribed.

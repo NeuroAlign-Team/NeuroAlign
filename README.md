@@ -1,6 +1,6 @@
 # NeuroAlign
 
-NeuroAlign is a camera-based training aid for seated and standing arm-raise practice. It records numeric session progress and estimates movement quality from completed repetitions. Camera processing runs in the browser. NeuroAlign is not a medical device and does not diagnose, prescribe, or replace clinician guidance.
+NeuroAlign is a camera-based training aid for seated and standing arm-raise practice (`Front arm raise` and `Side lateral raise`). It runs MediaPipe Pose Landmarker in the browser, counts accepted and blocked repetitions with posture rules, scores movement quality with an exported Random Forest classifier (`src/ml/model.json`), speaks English and Tamil guidance via the browser Web Speech API, saves numeric session history and post-session check-ins to Supabase, and exports PDF reports. Camera video stays on your device and is never uploaded. NeuroAlign is not a medical device and does not diagnose, prescribe, or replace clinician guidance.
 
 ## Local setup
 

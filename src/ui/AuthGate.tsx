@@ -9,12 +9,30 @@ type AuthGateProps = {
   onLanguageChange: (language: Language) => void;
 };
 
-const AccountActionsContext = createContext<{ signOut: () => void } | null>(null);
+const AccountActionsContext = createContext<{ userId: string; signOut: () => void } | null>(null);
 
 export function useAccountActions() {
   const actions = useContext(AccountActionsContext);
   if (!actions) throw new Error("Account actions are only available inside AuthGate.");
   return actions;
+}
+
+function readCachedUserFromStorage(): User | null {
+  if (typeof window === "undefined") return null;
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!key || !key.startsWith("sb-") || !key.endsWith("-auth-token")) continue;
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as { user?: User; currentSession?: { user?: User } } | null;
+      const candidate = parsed?.user ?? parsed?.currentSession?.user;
+      if (candidate?.id) return candidate;
+    }
+  } catch {
+    // Fall back to async getSession check.
+  }
+  return null;
 }
 
 type AuthMode = "sign-in" | "sign-up";
@@ -36,7 +54,7 @@ function getAuthFailure(error: unknown, mode: AuthMode): AuthFailure {
 }
 
 export default function AuthGate({ children, language, onLanguageChange }: AuthGateProps) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(() => supabase ? readCachedUserFromStorage() : null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -141,13 +159,23 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
 
   async function signOut() {
     if (!supabase) return;
+    const currentUserId = user?.id;
+    setUser(null);
+    if (currentUserId) {
+      try {
+        localStorage.removeItem(`neuroalign.patient-profile.v1.${currentUserId}`);
+        localStorage.removeItem(`neuroalign.session-checkins.v1.${currentUserId}`);
+        localStorage.removeItem(`neuroalign.session-history.v1.${currentUserId}`);
+      } catch {
+        // Ignore storage cleanup errors.
+      }
+    }
     const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
     setError(signOutError ? "accountProblem" : null);
   }
 
   function toggleAuthMode() {
     setMode((currentMode) => currentMode === "sign-in" ? "sign-up" : "sign-in");
-    setEmail("");
     setPassword("");
     setNotice(null);
     setError(null);
@@ -156,11 +184,17 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
 
   if (!supabaseConfigured || !supabase) {
     return (
-      <main className="auth-page">
+      <main className="auth-page" lang={language}>
         <section className="auth-standalone" aria-labelledby="auth-title">
-          <div className="auth-brand mb-8"><span className="auth-brand-mark"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>NeuroAlign</span></div>
+          <div className="auth-topbar mb-8">
+            <div className="auth-brand"><span className="auth-brand-mark"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>{t(language, "appName")}</span></div>
+            <div className="auth-language" aria-label="Language">
+              <button type="button" aria-pressed={language === "en"} onClick={() => onLanguageChange("en")}>EN</button>
+              <button type="button" aria-pressed={language === "ta"} onClick={() => onLanguageChange("ta")}>தமிழ்</button>
+            </div>
+          </div>
           <h1 className="m-0 max-w-full break-words text-2xl font-extrabold leading-tight" id="auth-title">{t(language, "serviceNotReady")}</h1>
-          <p className="mb-0 mt-3 leading-relaxed text-[#bac4cc]">Add the Supabase project URL and public key to the local environment file, then restart the website.</p>
+          <p className="mb-0 mt-3 leading-relaxed text-[#bac4cc]">{t(language, "serviceNotReadyLead")}</p>
         </section>
       </main>
     );
@@ -168,9 +202,15 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
 
   if (recoveryMode) {
     return (
-      <main className="auth-page">
+      <main className="auth-page" lang={language}>
         <section className="auth-standalone" aria-labelledby="auth-title">
-          <div className="auth-brand mb-8"><span className="auth-brand-mark"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>NeuroAlign</span></div>
+          <div className="auth-topbar mb-8">
+            <div className="auth-brand"><span className="auth-brand-mark"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>{t(language, "appName")}</span></div>
+            <div className="auth-language" aria-label="Language">
+              <button type="button" aria-pressed={language === "en"} onClick={() => onLanguageChange("en")}>EN</button>
+              <button type="button" aria-pressed={language === "ta"} onClick={() => onLanguageChange("ta")}>தமிழ்</button>
+            </div>
+          </div>
           <h1 id="auth-title">{t(language, "newPassword")}</h1>
           <form className="auth-form" onSubmit={(event) => void updatePassword(event)}>
             <label className="auth-field" htmlFor="new-password">{t(language, "newPassword")}
@@ -187,6 +227,9 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
             </label>
             <button className="auth-submit" disabled={sending} type="submit">{t(language, "savePassword")}</button>
           </form>
+          <div className="auth-links">
+            <button className="auth-link" type="button" onClick={() => { setRecoveryMode(false); setError(null); setNotice(null); }}>{t(language, "backToSignIn")}</button>
+          </div>
           {error && <p className="auth-message" data-kind="error" role="alert">{t(language, error)}</p>}
         </section>
       </main>
@@ -195,7 +238,13 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
 
   if (user) {
     return (
-      <AccountActionsContext.Provider value={{ signOut: () => void signOut() }}>
+      <AccountActionsContext.Provider value={{ userId: user.id, signOut: () => void signOut() }}>
+        {notice === "passwordUpdated" && (
+          <div className="auth-toast" role="status" aria-live="polite">
+            <span>{t(language, "passwordUpdated")}</span>
+            <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss">×</button>
+          </div>
+        )}
         {children}
       </AccountActionsContext.Provider>
     );
@@ -204,7 +253,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
   const noticeCopy = notice ? t(language, notice) : null;
 
   return (
-    <main className="auth-page">
+    <main className="auth-page" lang={language}>
       <section className="auth-layout" aria-labelledby="auth-title">
         <div className="auth-main">
           <header className="auth-topbar">
@@ -240,7 +289,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
                 className="auth-input"
                 autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
                 type={showPassword ? "text" : "password"}
-                minLength={8}
+                minLength={mode === "sign-up" ? 8 : undefined}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 required
