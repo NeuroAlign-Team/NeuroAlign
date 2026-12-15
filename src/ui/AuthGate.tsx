@@ -57,6 +57,7 @@ function getAuthFailure(error: unknown, mode: AuthMode): AuthFailure {
 
 export default function AuthGate({ children, language, onLanguageChange }: AuthGateProps) {
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -69,12 +70,26 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
 
   useEffect(() => {
     if (!supabase) {
+      setAuthReady(true);
       return;
     }
 
+    let active = true;
     const cachedUser = readCachedUserFromStorage();
     if (cachedUser) {
       setUser(cachedUser);
+      setAuthReady(true);
+    } else {
+      void supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (!active) return;
+          setUser(data.session?.user ?? null);
+          setAuthReady(true);
+        })
+        .catch(() => {
+          if (active) setAuthReady(true);
+        });
     }
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
@@ -84,9 +99,11 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
       } else {
         setUser(session?.user ?? null);
       }
+      setAuthReady(true);
     });
 
     return () => {
+      active = false;
       subscription.unsubscribe();
     };
   }, []);
@@ -205,6 +222,10 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
         </section>
       </main>
     );
+  }
+
+  if (!authReady) {
+    return <main className="app-shell" lang={language} aria-busy="true" />;
   }
 
   if (recoveryMode) {
