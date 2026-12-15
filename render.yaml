@@ -16,9 +16,9 @@ services:
       - key: SUPABASE_ANON_KEY
         sync: false
       - key: SUPABASE_JWT_SECRET
-        sync: false
+        value: ""
       - key: REDIS_URL
-        sync: false
+        value: ""
       - key: ALLOWED_ORIGINS
         value: '["http://localhost:3000","http://localhost","https://neuroalign.onrender.com"]'
 
