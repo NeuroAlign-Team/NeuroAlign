@@ -10,12 +10,10 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings, get_settings
-from app.db.models import ReportJobModel
-from app.db.session import create_engine_and_sessionmaker
-from app.schemas.report import ProgressReportRequest, SessionReportRequest
-from app.services.cache_service import CacheService
+from app.database import ReportJobModel, create_engine_and_sessionmaker
+from app.schemas import ProgressReportRequest, SessionReportRequest
+from app.services.cache_service import CacheService, StreamBroker
 from app.services.pdf_service import build_progress_pdf, build_session_pdf
-from app.services.stream_service import StreamBroker
 
 logger = logging.getLogger(__name__)
 

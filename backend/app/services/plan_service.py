@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import math
 
-from app.schemas.common import Exercise, Mode, PatientReach, PlanAdjustment
-from app.schemas.patient import (
+from app.schemas import (
     AdaptivePlanResponse,
+    Exercise,
+    Mode,
     PatientProfilePayload,
+    PatientReach,
+    PlanAdjustment,
     SessionCheckinResponse,
+    SessionSummaryPayload,
 )
-from app.schemas.session import SessionSummaryPayload
 
 REACH_CAPS: dict[PatientReach, int] = {
     "none": 0,

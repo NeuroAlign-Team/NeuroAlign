@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fpdf import FPDF
 
-from app.schemas.report import ProgressReportRequest, SessionReportRequest
+from app.schemas import ProgressReportRequest, SessionReportRequest
 
 INK = (11, 23, 38)
 MUTED = (103, 119, 132)

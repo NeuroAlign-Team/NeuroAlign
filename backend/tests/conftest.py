@@ -14,11 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import StaticPool
 
 from app.config import Settings
-from app.db.session import init_db
+from app.database import init_db
 from app.main import create_app
-from app.services.cache_service import CacheService
+from app.services.cache_service import CacheService, StreamBroker
 from app.services.ml_service import MLService
-from app.services.stream_service import StreamBroker
 
 TEST_JWT_SECRET = "neuroalign-test-jwt-secret-key-32bytes"
 

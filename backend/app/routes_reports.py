@@ -1,16 +1,37 @@
-"""Synchronous and async-queued PDF report generation routes."""
+"""PDF report endpoints, async worker jobs, WebSocket telemetry, and SSE streams."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
+from fastapi.responses import StreamingResponse
+from jwt.exceptions import PyJWTError
 
-from app.db.models import ReportJobModel
-from app.dependencies import AuthUserDep, BrokerDep, CacheDep, DbDep, get_app_settings
-from app.schemas.report import (
+from app.database import ReportJobModel
+from app.dependencies import (
+    AuthUserDep,
+    BrokerDep,
+    CacheDep,
+    DbDep,
+    decode_supabase_token,
+    get_app_settings,
+)
+from app.schemas import (
     ProgressReportRequest,
     ReportJobCreateRequest,
     ReportJobResponse,
@@ -19,10 +40,10 @@ from app.schemas.report import (
 from app.services.pdf_service import build_progress_pdf, build_session_pdf
 from app.worker import process_report_job
 
-router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
+router = APIRouter()
 
 
-@router.post("/session")
+@router.post("/api/v1/reports/session", tags=["reports"])
 async def generate_session_pdf(
     payload: SessionReportRequest,
     request: Request,
@@ -42,7 +63,7 @@ async def generate_session_pdf(
     )
 
 
-@router.post("/progress")
+@router.post("/api/v1/reports/progress", tags=["reports"])
 async def generate_progress_pdf(
     payload: ProgressReportRequest,
     request: Request,
@@ -60,7 +81,12 @@ async def generate_progress_pdf(
     )
 
 
-@router.post("/jobs", response_model=ReportJobResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/api/v1/reports/jobs",
+    response_model=ReportJobResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    tags=["reports"],
+)
 async def enqueue_report_job(
     payload: ReportJobCreateRequest,
     request: Request,
@@ -109,7 +135,7 @@ async def enqueue_report_job(
     return ReportJobResponse(job_id=job_id, kind=payload.kind, status="queued")
 
 
-@router.get("/jobs/{job_id}", response_model=ReportJobResponse)
+@router.get("/api/v1/reports/jobs/{job_id}", response_model=ReportJobResponse, tags=["reports"])
 async def get_report_job(
     job_id: str,
     user_id: AuthUserDep,
@@ -128,7 +154,7 @@ async def get_report_job(
     )
 
 
-@router.get("/jobs/{job_id}/download")
+@router.get("/api/v1/reports/jobs/{job_id}/download", tags=["reports"])
 async def download_report_job(
     job_id: str,
     user_id: AuthUserDep,
@@ -149,3 +175,99 @@ async def download_report_job(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+def _authenticate_ws(websocket: WebSocket, token: str | None) -> str | None:
+    settings = websocket.app.state.settings
+    if token:
+        try:
+            payload = decode_supabase_token(token, settings)
+            sub = payload.get("sub")
+            return str(sub) if sub else None
+        except (PyJWTError, HTTPException):
+            return None
+
+    dev_user = websocket.headers.get("x-dev-user-id", "").strip()
+    if settings.allow_dev_header_auth and dev_user:
+        return dev_user
+    return None
+
+
+@router.websocket("/api/v1/ws/telemetry/{session_id}")
+async def session_telemetry_ws(
+    websocket: WebSocket,
+    session_id: str,
+    token: str | None = Query(default=None),
+) -> None:
+    """Stream real-time numeric pose/rep telemetry for an active session."""
+    user_id = _authenticate_ws(websocket, token)
+    if not user_id:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    await websocket.accept()
+    broker = websocket.app.state.stream_broker
+    channel = f"telemetry:{user_id}:{session_id}"
+    queue = broker.subscribe(channel)
+
+    async def reader() -> None:
+        while True:
+            raw = await websocket.receive_text()
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                await broker.publish(channel, data)
+
+    reader_task = asyncio.create_task(reader())
+    try:
+        while True:
+            if reader_task.done():
+                reader_task.result()
+            try:
+                event = await asyncio.wait_for(queue.get(), timeout=1.0)
+                await websocket.send_json({"type": "telemetry", "payload": event})
+            except TimeoutError:
+                continue
+    except WebSocketDisconnect:
+        pass
+    finally:
+        reader_task.cancel()
+        broker.unsubscribe(channel, queue)
+
+
+@router.get("/api/v1/events/jobs/{job_id}", tags=["realtime"])
+async def stream_job_events(
+    job_id: str,
+    user_id: AuthUserDep,
+    db: DbDep,
+    broker: BrokerDep,
+) -> StreamingResponse:
+    """Stream Server-Sent Events (SSE) for an async PDF report job."""
+    job = await db.get(ReportJobModel, job_id)
+    if job is None or job.user_id != user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report job not found")
+
+    async def event_stream() -> AsyncGenerator[str, None]:
+        initial = {
+            "jobId": job.job_id,
+            "status": job.status,
+            "filename": job.filename,
+            "error": job.error,
+        }
+        yield f"data: {json.dumps(initial)}\n\n"
+        if job.status in ("completed", "failed"):
+            return
+
+        queue = broker.subscribe(f"job:{job_id}")
+        try:
+            for _ in range(30):
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=1.0)
+                    yield f"data: {json.dumps(event)}\n\n"
+                    if event.get("status") in ("completed", "failed"):
+                        return
+                except TimeoutError:
+                    continue
+        finally:
+            broker.unsubscribe(f"job:{job_id}", queue)
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")

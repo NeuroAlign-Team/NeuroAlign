@@ -12,9 +12,8 @@ from jwt.exceptions import PyJWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
-from app.services.cache_service import CacheService
+from app.services.cache_service import CacheService, StreamBroker
 from app.services.ml_service import MLService
-from app.services.stream_service import StreamBroker
 
 _jwks_clients: dict[str, PyJWKClient] = {}
 

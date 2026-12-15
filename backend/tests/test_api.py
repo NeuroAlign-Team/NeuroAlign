@@ -7,8 +7,7 @@ from fastapi.testclient import TestClient
 from httpx import AsyncClient
 from starlette.websockets import WebSocketDisconnect
 
-from app.schemas.patient import PatientProfilePayload, SessionCheckinResponse
-from app.schemas.session import SessionSummaryPayload
+from app.schemas import PatientProfilePayload, SessionCheckinResponse, SessionSummaryPayload
 from app.services.plan_service import make_patient_plan
 from app.worker import process_report_job
 from tests.conftest import make_auth_headers

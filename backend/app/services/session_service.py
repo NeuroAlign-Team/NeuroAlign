@@ -8,8 +8,8 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import SessionSummaryModel
-from app.schemas.session import RepEventSchema, SessionSearchResponse, SessionSummaryPayload
+from app.database import SessionSummaryModel
+from app.schemas import RepEventSchema, SessionSearchResponse, SessionSummaryPayload
 from app.services.cache_service import CacheService
 from app.services.ml_service import MLService
 

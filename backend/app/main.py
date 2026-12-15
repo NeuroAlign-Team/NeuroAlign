@@ -10,11 +10,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
 from app.config import Settings, get_settings
-from app.db.session import create_engine_and_sessionmaker, init_db
-from app.routers import health, ml, patients, plans, reports, sessions, ws
-from app.services.cache_service import CacheService
+from app.database import create_engine_and_sessionmaker, init_db
+from app.routes_core import router as core_router
+from app.routes_reports import router as reports_router
+from app.services.cache_service import CacheService, StreamBroker
 from app.services.ml_service import MLService
-from app.services.stream_service import StreamBroker
 
 
 def create_app(
@@ -78,13 +78,8 @@ def create_app(
         allow_headers=settings.allowed_headers,
     )
 
-    app.include_router(health.router)
-    app.include_router(patients.router)
-    app.include_router(plans.router)
-    app.include_router(sessions.router)
-    app.include_router(ml.router)
-    app.include_router(reports.router)
-    app.include_router(ws.router)
+    app.include_router(core_router)
+    app.include_router(reports_router)
 
     return app
 

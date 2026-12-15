@@ -7,8 +7,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from app.schemas.ml import PredictRepRequest, PredictRepResponse
-from app.schemas.session import SessionSummaryPayload
+from app.schemas import PredictRepRequest, PredictRepResponse, SessionSummaryPayload
 
 EXPECTED_CLASSES = ("clean", "lean", "shrug", "combined")
 EXPECTED_FEATURES = (

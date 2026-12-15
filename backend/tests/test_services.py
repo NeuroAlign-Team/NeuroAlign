@@ -5,11 +5,11 @@ from __future__ import annotations
 import pytest
 from httpx import AsyncClient
 
-from app.schemas.patient import (
+from app.schemas import (
     PatientProfilePayload,
     SessionCheckinResponse,
+    SessionSummaryPayload,
 )
-from app.schemas.session import SessionSummaryPayload
 from app.services.cache_service import CacheService
 from app.services.ml_service import MLService
 from app.services.plan_service import make_patient_plan
@@ -199,7 +199,7 @@ async def test_report_job_errors_and_progress_job(app_instance, client: AsyncCli
     job_id = job_resp.json()["jobId"]
 
     # Verify 409 Conflict for an uncompleted queued job row.
-    from app.db.models import ReportJobModel
+    from app.database import ReportJobModel
 
     async with app_instance.state.session_factory() as db:
         db.add(
@@ -232,7 +232,7 @@ async def test_report_job_errors_and_progress_job(app_instance, client: AsyncCli
 def test_ml_service_missing_model_returns_unknown(tmp_path) -> None:
     ml = MLService(tmp_path / "does-not-exist.json")
     assert ml.is_ready is False
-    from app.schemas.ml import PredictRepRequest
+    from app.schemas import PredictRepRequest
 
     res = ml.predict_rep(
         PredictRepRequest(
@@ -250,8 +250,7 @@ def test_ml_service_missing_model_returns_unknown(tmp_path) -> None:
 def test_supabase_url_normalization_and_uuid_type() -> None:
     from sqlalchemy.dialects import postgresql, sqlite
 
-    from app.db.models import UuidType
-    from app.db.session import normalize_database_url
+    from app.database import UuidType, normalize_database_url
 
     assert normalize_database_url("").startswith("sqlite+aiosqlite:///")
     assert (
@@ -280,7 +279,7 @@ async def test_search_matches_legacy_rows_with_empty_search_text(
 ) -> None:
     from datetime import UTC, datetime
 
-    from app.db.models import SessionSummaryModel
+    from app.database import SessionSummaryModel
 
     headers = make_auth_headers("legacy-search-user")
     async with app_instance.state.session_factory() as db:

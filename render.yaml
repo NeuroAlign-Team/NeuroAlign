@@ -4,6 +4,7 @@ services:
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
+    plan: free
     healthCheckPath: /api/v1/health
     envVars:
       - key: ENVIRONMENT
@@ -19,4 +20,43 @@ services:
       - key: REDIS_URL
         sync: false
       - key: ALLOWED_ORIGINS
+        value: '["http://localhost:3000","http://localhost","https://neuroalign.onrender.com"]'
+
+  - type: web
+    name: neuroalign
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./out
+    envVars:
+      - key: NEXT_PUBLIC_SUPABASE_URL
         sync: false
+      - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
+        sync: false
+      - key: NEXT_PUBLIC_API_BASE_URL
+        value: ""
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /wasm/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /models/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /_next/static/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+    routes:
+      - type: rewrite
+        source: /api/v1/*
+        destination: https://neuroalign-api.onrender.com/api/v1/*
+      - type: rewrite
+        source: /*
+        destination: /index.html

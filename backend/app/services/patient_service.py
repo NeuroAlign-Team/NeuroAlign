@@ -7,11 +7,12 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import PatientProfileModel, SessionCheckinModel, SessionSummaryModel
-from app.schemas.common import PatientCondition, PatientReach
-from app.schemas.patient import (
+from app.database import PatientProfileModel, SessionCheckinModel, SessionSummaryModel
+from app.schemas import (
+    PatientCondition,
     PatientProfilePayload,
     PatientProfileResponse,
+    PatientReach,
     SessionCheckinPayload,
     SessionCheckinResponse,
 )

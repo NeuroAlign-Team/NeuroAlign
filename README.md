@@ -18,13 +18,13 @@ Camera video is processed on the device and is never uploaded or stored by the a
 
 | Layer | Technology | Purpose |
 | --- | --- | --- |
-| Frontend | Next.js 16 (App Router + Turbopack), React 19, TypeScript, Tailwind CSS v4 | SSR-safe UI, `/api/health` readiness route, `/api/v1/*` proxy rewrites |
+| Frontend | Next.js 16 (Static Export + Turbopack Dev), React 19, TypeScript, Tailwind CSS v4 | Global static CDN frontend (`./out`) with local dev `/api/v1/*` proxy |
 | Pose & Speech | MediaPipe Tasks Vision, Web Audio & Speech APIs | On-device pose landmarks and bilingual voice cues |
 | Backend API | Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2.0 Async, PyJWT, fpdf2 | Auth, rate limiting, adaptive plans, ML scoring, WebSockets/SSE, PDF reports |
 | Async Worker | Python Worker (`app.worker`) + Redis Streams | Background PDF report job processing (`report_jobs`) |
 | Database & Search | Supabase PostgreSQL (`jsonb`, Auth, RLS), `pgvector` HNSW, Postgres GIN FTS | Persistent profiles, sessions, check-ins, and filtered/kinematic search |
 | Cache | Redis (`redis.asyncio`) with in-memory fallback | Response caching, sliding-window rate limits, job queue |
-| Proxy & Containers | Caddy / Nginx, multi-stage Dockerfiles, Docker Compose | Single-origin routing, WebSocket/SSE proxying, immutable `/wasm` & `/models` cache headers |
+| Edge & Containers | Render Static Rewrites, Caddy, Docker, Docker Compose | Single-URL routing (`/` → static site, `/api/v1/*` → FastAPI), immutable `/wasm` & `/models` headers |
 | Testing & CI | Vitest, Pytest (`pytest-cov`), Ruff, TypeScript (`tsc`) | Automated frontend, API, service, and build verification |
 
 ## Run Locally
@@ -43,11 +43,11 @@ Copy the environment templates and fill in your Supabase credentials:
 - **Backend** (`backend/.env.example` → `backend/.env`):
   Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `DATABASE_URL` *(Supabase Connect → Session pooler URI; leave `DATABASE_URL=` blank only for offline local SQLite fallback)*.
 
-Never put a Supabase `service_role` key in browser code or commit `.env` files. Apply the SQL migrations in `supabase/migrations/` in filename order, and add `http://localhost:3000` (and `http://localhost`) to Supabase Auth allowed redirect URLs.
+Never put a Supabase `service_role` key in browser code or commit `.env` files. Apply the SQL migrations in `supabase/migrations/` in filename order, and add `http://localhost:3000` and `http://localhost` to Supabase Auth allowed redirect URLs.
 
-### 2. Option A — Full Docker Stack (Recommended on Windows/Linux/macOS)
+### 2. Option A — Full Docker Stack
 
-Runs Caddy (`:80`), Next.js (`:3000`), FastAPI (`:8000`), Redis, and the Python async worker:
+Runs Caddy (`:80`), static frontend (`:3000`), FastAPI (`:8000`), Redis, and the Python async worker:
 
 ```powershell
 docker compose --env-file .env.local up --build -d
@@ -75,22 +75,23 @@ ruff check app tests
 pytest --cov=app --cov-report=term-missing
 ```
 
-## Production Deployment (Vercel + Render + Supabase)
+## Deploy to Render (Single URL `neuroalign.onrender.com`, No Loading Page)
 
-1. **Database (Supabase)**: Ensure all files in `supabase/migrations/` have been applied.
-2. **Backend API (Render via `render.yaml`)**:
-   - Create a Blueprint or Docker Web Service pointing to `backend/Dockerfile` (`healthCheckPath: /api/v1/health`).
-   - Add `DATABASE_URL` (Supabase Session pooler URI), `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET` (if using `HS256` tokens), `REDIS_URL` (e.g. Upstash Redis or Render Redis; optional with in-memory fallback), and `ALLOWED_ORIGINS` (e.g. `["https://your-app.vercel.app"]`).
-   - *(Note: Using Vercel for Next.js prevents users from seeing Render's free-tier cold-start loading screen on page load. Upgrading Render to Starter or pinging `/api/v1/health` keeps the API warm.)*
-3. **Frontend (Vercel via `vercel.json`)**:
-   - Import the repository with Next.js detected automatically (`vercel.json`).
-   - Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `BACKEND_INTERNAL_URL` (your deployed Render HTTPS URL).
-   - Add your Vercel HTTPS domain to Supabase Auth **Site URL** and **Redirect URLs**, then verify sign-in, camera permission, training session, History search, and PDF reports.
+1. Apply all SQL files in `supabase/migrations/` to your Supabase project.
+2. In **dashboard.render.com**, click **New +** → **Blueprint** and connect this GitHub repo (`main` branch).
+3. Render reads [render.yaml](file:///d:/NeuroAlign/render.yaml) and provisions both services:
+   - **`neuroalign` (Render Static Site, `$0`)**: Always-on CDN frontend (`https://neuroalign.onrender.com`, zero spinning-up screen) with built-in `/api/v1/*` rewrite rules proxying behind the scenes to `neuroalign-api`.
+   - **`neuroalign-api` (Render Web Service, Docker, Free or Starter)**: FastAPI backend (`backend/Dockerfile`).
+4. Fill the prompted environment variables:
+   - On `neuroalign-api`: `DATABASE_URL` (Supabase Session pooler URI), `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET` *(if using `HS256`)*, and optional `REDIS_URL`.
+   - On `neuroalign`: `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+5. If Render assigns a suffix to `neuroalign-api` (for example `neuroalign-api-xxxx.onrender.com`), update the `/api/v1/*` rewrite destination on `neuroalign` under **Redirects/Rewrites** and update `ALLOWED_ORIGINS` on `neuroalign-api` to match your static URL.
+6. In **Supabase → Authentication → URL Configuration**, set **Site URL** to `https://neuroalign.onrender.com` and add `https://neuroalign.onrender.com/**` to **Redirect URLs**.
 
 ## Project Structure
 
 ```text
-src/app/              Next.js App Router pages, layout, and /api/health probe
+src/app/              Next.js App Router root layout and entry page
 src/core/             Pose processing, calibration, posture features, rep rules
 src/lib/              Supabase client and typed FastAPI client (apiClient.ts)
 src/ml/               Random Forest classifier and exported model
@@ -98,8 +99,8 @@ src/report/           Client fallback PDF reports
 src/storage/          FastAPI-first storage wrappers with Supabase fallback
 src/styles/           Shared responsive Tailwind CSS styles
 src/ui/               Screens, modular components, session hook, audio & i18n
-backend/app/          FastAPI routers, services, async worker, SQLAlchemy models
-infra/proxy/          Caddy and Nginx reverse proxy configs
+backend/app/          FastAPI entry, schemas, database, routes, services, worker
+infra/proxy/          Caddyfile reverse proxy for local Docker
 public/models/        MediaPipe Pose Landmarker model
 public/wasm/          MediaPipe runtime files
 supabase/migrations/  PostgreSQL schema, RLS, pgvector & FTS migrations
