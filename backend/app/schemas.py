@@ -38,8 +38,8 @@ class PredictRepRequest(CamelModel):
     peak_shrug: float = Field(ge=0.0, le=1000.0)
     min_torso: float = Field(ge=0.0, le=10.0)
     peak_arm: float = Field(ge=0.0, le=360.0)
-    duration_ms: float = Field(ge=0.0, le=600_000.0)
-    rise_speed: float = Field(ge=-5000.0, le=5000.0)
+    duration_ms: float = Field(ge=0.0, le=3_600_000.0)
+    rise_speed: float = Field(ge=-1_000_000.0, le=1_000_000.0)
 
 
 class PredictRepResponse(CamelModel):
@@ -72,8 +72,8 @@ class RepEventSchema(CamelModel):
     peak_lean: float = Field(ge=0.0, le=180.0)
     peak_shrug: float = Field(ge=0.0, le=1000.0)
     min_torso: float = Field(ge=0.0, le=10.0)
-    duration_ms: float = Field(ge=0.0, le=600_000.0)
-    rise_speed: float = Field(ge=-5000.0, le=5000.0)
+    duration_ms: float = Field(ge=0.0, le=3_600_000.0)
+    rise_speed: float = Field(ge=-1_000_000.0, le=1_000_000.0)
     ml_label: str | None = Field(default=None, max_length=32)
 
 

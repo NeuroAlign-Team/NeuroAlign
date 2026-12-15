@@ -102,7 +102,20 @@ def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
 
 
 def _to_session_payload(row: SessionSummaryModel) -> SessionSummaryPayload:
-    reps = [RepEventSchema.model_validate(item) for item in (row.reps or [])]
+    reps: list[RepEventSchema] = []
+    for item in row.reps or []:
+        try:
+            reps.append(RepEventSchema.model_validate(item))
+        except ValidationError:
+            # Guard against legacy stored outliers breaking list_sessions responses.
+            if isinstance(item, dict):
+                coerced = dict(item)
+                if isinstance(coerced.get("riseSpeed"), (int, float)):
+                    coerced["riseSpeed"] = max(-1_000_000.0, min(1_000_000.0, coerced["riseSpeed"]))
+                try:
+                    reps.append(RepEventSchema.model_validate(coerced))
+                except ValidationError:
+                    continue
     return SessionSummaryPayload(
         id=row.id,
         started_at=int(row.started_at.timestamp() * 1000),

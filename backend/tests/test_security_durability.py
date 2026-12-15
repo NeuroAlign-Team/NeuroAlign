@@ -201,6 +201,14 @@ async def test_injection_bounds_nan_and_payload_limits(client: AsyncClient) -> N
     assert sqli_search.status_code == 200
     assert sqli_search.json()["total"] == 0
 
+    # High riseSpeed bursts (~50,000 deg/s from brief frame deltas) persist cleanly.
+    high_speed = _sample_session("sess-fast")
+    high_speed["reps"][0]["riseSpeed"] = 47271.54
+    fast_resp = await client.post("/api/v1/sessions", headers=headers, json=high_speed)
+    assert fast_resp.status_code == 201
+    listed = await client.get("/api/v1/sessions", headers=headers)
+    assert listed.status_code == 200 and listed.json()[0]["reps"][0]["riseSpeed"] == 47271.54
+
     # Oversized body triggers 413 Content Too Large before parsing.
     oversized = await client.post(
         "/api/v1/ml/predict/batch",
