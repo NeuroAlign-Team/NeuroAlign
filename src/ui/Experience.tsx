@@ -1197,7 +1197,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                     <table className="history-table">
                       <thead>
                         <tr className="history-row history-row-head text-xs font-extrabold uppercase tracking-wider text-[#91a3b2]">
-                          <th scope="col">{copy("date")}</th>
+                          <th scope="col">{copy("historySessionColumn")}</th>
                           <th scope="col">{copy("trueReps")}</th>
                           <th scope="col">{copy("blockedReps")}</th>
                           <th scope="col">{copy("formScore")}</th>
@@ -1207,8 +1207,8 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                         {visibleHistory.map((item) => (
                           <tr key={item.id} className="history-row">
                             <td className="min-w-0">
-                              <div className="font-bold">{safeFormatDate(item.startedAt, language === "ta" ? "ta-IN" : "en-IN")}</div>
-                              <div className="mt-1 truncate text-xs text-[#bac4cc]">{modeName(item.mode, language)} · {exerciseName(item.exercise, language)}</div>
+                              <div className="truncate font-bold">{modeName(item.mode, language)} · {exerciseName(item.exercise, language)}</div>
+                              <div className="mt-1 text-xs text-[#bac4cc]">{safeFormatDate(item.startedAt, language === "ta" ? "ta-IN" : "en-IN")}</div>
                             </td>
                             <td><strong className="text-[#79ba94]">{item.trueReps}</strong></td>
                             <td><strong className="text-[#e5908d]">{item.blockedReps}</strong></td>
