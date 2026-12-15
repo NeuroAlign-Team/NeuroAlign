@@ -79,18 +79,17 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
     if (cachedUser) {
       setUser(cachedUser);
       setAuthReady(true);
-    } else {
-      void supabase.auth
-        .getSession()
-        .then(({ data }) => {
-          if (!active) return;
-          setUser(data.session?.user ?? null);
-          setAuthReady(true);
-        })
-        .catch(() => {
-          if (active) setAuthReady(true);
-        });
     }
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!active) return;
+        setUser(data.session?.user ?? null);
+        setAuthReady(true);
+      })
+      .catch(() => {
+        if (active) setAuthReady(true);
+      });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") {
@@ -194,8 +193,12 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
         // Ignore storage cleanup errors.
       }
     }
-    const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
-    setError(signOutError ? "accountProblem" : null);
+    try {
+      const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+      setError(signOutError ? "accountProblem" : null);
+    } catch {
+      setError(null);
+    }
   }
 
   function toggleAuthMode() {
@@ -211,8 +214,8 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
       <main className="auth-page" lang={language}>
         <section className="auth-standalone" aria-labelledby="auth-title">
           <div className="auth-topbar mb-8">
-            <div className="auth-brand"><span className="auth-brand-mark"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>{t(language, "appName")}</span></div>
-            <div className="auth-language" aria-label="Language">
+            <div className="auth-brand"><span className="auth-brand-mark" aria-hidden="true"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>{t(language, "appName")}</span></div>
+            <div className="auth-language" role="group" aria-label={t(language, "languageLabel")}>
               <button type="button" aria-pressed={language === "en"} onClick={() => onLanguageChange("en")}>EN</button>
               <button type="button" aria-pressed={language === "ta"} onClick={() => onLanguageChange("ta")}>தமிழ்</button>
             </div>
@@ -225,7 +228,12 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
   }
 
   if (!authReady) {
-    return <main className="app-shell" lang={language} aria-busy="true" />;
+    return (
+      <main className="app-shell" lang={language} aria-busy="true">
+        <h1 className="sr-only">{t(language, "appName")}</h1>
+        <p className="sr-only" role="status">{t(language, "authWorking")}</p>
+      </main>
+    );
   }
 
   if (recoveryMode) {
@@ -233,8 +241,8 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
       <main className="auth-page" lang={language}>
         <section className="auth-standalone" aria-labelledby="auth-title">
           <div className="auth-topbar mb-8">
-            <div className="auth-brand"><span className="auth-brand-mark"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>{t(language, "appName")}</span></div>
-            <div className="auth-language" aria-label="Language">
+            <div className="auth-brand"><span className="auth-brand-mark" aria-hidden="true"><img src="/neuroalign-mark-ivory.png" alt="" /></span><span>{t(language, "appName")}</span></div>
+            <div className="auth-language" role="group" aria-label={t(language, "languageLabel")}>
               <button type="button" aria-pressed={language === "en"} onClick={() => onLanguageChange("en")}>EN</button>
               <button type="button" aria-pressed={language === "ta"} onClick={() => onLanguageChange("ta")}>தமிழ்</button>
             </div>
@@ -248,6 +256,8 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
                 autoComplete="new-password"
                 type="password"
                 minLength={8}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? "auth-recovery-error" : undefined}
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
                 required
@@ -258,7 +268,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
           <div className="auth-links">
             <button className="auth-link" type="button" onClick={() => { setRecoveryMode(false); setError(null); setNotice(null); }}>{t(language, "backToSignIn")}</button>
           </div>
-          {error && <p className="auth-message" data-kind="error" role="alert">{t(language, error)}</p>}
+          {error && <p id="auth-recovery-error" className="auth-message" data-kind="error" role="alert">{t(language, error)}</p>}
         </section>
       </main>
     );
@@ -270,7 +280,7 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
         {notice === "passwordUpdated" && (
           <div className="auth-toast" role="status" aria-live="polite">
             <span>{t(language, "passwordUpdated")}</span>
-            <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss">×</button>
+            <button type="button" onClick={() => setNotice(null)} aria-label={t(language, "dismissLabel")}>×</button>
           </div>
         )}
         {children}
@@ -279,67 +289,77 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
   }
 
   const noticeCopy = notice ? t(language, notice) : null;
+  const authErrorId = error ? "auth-error-message" : undefined;
 
   return (
     <main className="auth-page" lang={language}>
       <section className="auth-layout" aria-labelledby="auth-title">
         <div className="auth-main">
-          <header className="auth-topbar">
-            <div className="auth-brand"><span className="auth-brand-mark"><img src="/neuroalign-mark-transparent.png" alt="" /></span><span>NeuroAlign</span></div>
-            <div className="auth-language" aria-label="Language">
+          <div className="auth-topbar">
+            <div className="auth-brand"><span className="auth-brand-mark" aria-hidden="true"><img src="/neuroalign-mark-transparent.png" alt="" /></span><span>{t(language, "appName")}</span></div>
+            <div className="auth-language" role="group" aria-label={t(language, "languageLabel")}>
               <button type="button" aria-pressed={language === "en"} onClick={() => onLanguageChange("en")}>EN</button>
               <button type="button" aria-pressed={language === "ta"} onClick={() => onLanguageChange("ta")}>தமிழ்</button>
             </div>
-          </header>
+          </div>
           <div className="auth-form-area">
             <p className="auth-kicker">{t(language, "homeTag")}</p>
             <h1 className="auth-heading" id="auth-title">{t(language, mode === "sign-up" ? "createAccountTitle" : "signInTitle")}</h1>
             <p className="auth-description">{t(language, mode === "sign-up" ? "createAccountLead" : "signInLead")}</p>
             <form className="auth-form" onSubmit={(event) => void submitCredentials(event)}>
-          <label className="auth-field" htmlFor="sign-in-email">{t(language, "emailLabel")}
-            <input
-              id="sign-in-email"
-              className="auth-input"
-              autoComplete="email"
-              type="email"
-              inputMode="email"
-              placeholder="name@example.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
-          </label>
-          <label className="auth-field" htmlFor="sign-in-password">
-            <span>{t(language, "passwordLabel")}</span>
-            <div className="auth-password">
-              <input
-                id="sign-in-password"
-                className="auth-input"
-                autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
-                type={showPassword ? "text" : "password"}
-                minLength={mode === "sign-up" ? 8 : undefined}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-              <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>
-                {t(language, showPassword ? "hidePassword" : "showPassword")}
+              <div className="auth-field">
+                <label htmlFor="sign-in-email">{t(language, "emailLabel")}</label>
+                <input
+                  id="sign-in-email"
+                  className="auth-input"
+                  autoComplete="email"
+                  type="email"
+                  inputMode="email"
+                  placeholder="name@example.com"
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={authErrorId}
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  required
+                />
+              </div>
+              <div className="auth-field">
+                <label htmlFor="sign-in-password">{t(language, "passwordLabel")}</label>
+                <div className="auth-password">
+                  <input
+                    id="sign-in-password"
+                    className="auth-input"
+                    autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
+                    type={showPassword ? "text" : "password"}
+                    minLength={mode === "sign-up" ? 8 : undefined}
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={authErrorId}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    aria-label={t(language, showPassword ? "hidePasswordLabel" : "showPasswordLabel")}
+                    onClick={() => setShowPassword((value) => !value)}
+                  >
+                    {t(language, showPassword ? "hidePassword" : "showPassword")}
+                  </button>
+                </div>
+              </div>
+              <button className="auth-submit" disabled={sending} type="submit">
+                {sending ? t(language, "authWorking") : t(language, mode === "sign-up" ? "createAccount" : "signInAction")}
               </button>
-            </div>
-          </label>
-          <button className="auth-submit" disabled={sending} type="submit">
-            {sending ? t(language, "authWorking") : t(language, mode === "sign-up" ? "createAccount" : "signInAction")}
-          </button>
             </form>
             <div className="auth-links">
-          <button className="auth-link" type="button" onClick={toggleAuthMode}>
-            {t(language, mode === "sign-in" ? "needAccount" : "existingAccount")}
-          </button>
-          {mode === "sign-in" && <button className="auth-link" type="button" onClick={() => void sendPasswordReset()}>{t(language, "forgotPassword")}</button>}
+              <button className="auth-link" type="button" onClick={toggleAuthMode}>
+                {t(language, mode === "sign-in" ? "needAccount" : "existingAccount")}
+              </button>
+              {mode === "sign-in" && <button className="auth-link" type="button" onClick={() => void sendPasswordReset()}>{t(language, "forgotPassword")}</button>}
             </div>
             {mode === "sign-in" && <p className="auth-stay-signed">{t(language, "staySignedIn")}</p>}
             {noticeCopy && <p className="auth-message" role="status">{noticeCopy}</p>}
-            {error && <p className="auth-message" data-kind="error" role="alert">{t(language, error)}</p>}
+            {error && <p id="auth-error-message" className="auth-message" data-kind="error" role="alert">{t(language, error)}</p>}
           </div>
         </div>
         <aside className="auth-story" aria-label={t(language, "authArtTitle")}>

@@ -21,6 +21,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -173,7 +174,16 @@ def normalize_database_url(url: str) -> str:
         trimmed = "postgresql+psycopg://" + trimmed.removeprefix("postgres://")
     elif trimmed.startswith("postgresql://"):
         trimmed = "postgresql+psycopg://" + trimmed.removeprefix("postgresql://")
-    return _sanitize_userinfo_password(trimmed)
+    normalized = _sanitize_userinfo_password(trimmed)
+    host_segment = normalized.split("@", 1)[-1].split("/", 1)[0].lower()
+    if (
+        normalized.startswith("postgresql+psycopg://")
+        and any(domain in host_segment for domain in (".supabase.", ".render.com"))
+        and "sslmode=" not in normalized
+    ):
+        sep = "&" if "?" in normalized else "?"
+        normalized = f"{normalized}{sep}sslmode=require"
+    return normalized
 
 
 def create_engine_and_sessionmaker(
@@ -186,20 +196,45 @@ def create_engine_and_sessionmaker(
     if not is_sqlite:
         kwargs["pool_size"] = settings.db_pool_size
         kwargs["max_overflow"] = settings.db_max_overflow
+        kwargs["pool_recycle"] = 300
+        kwargs["pool_timeout"] = 10
+        connect_args: dict = {"connect_timeout": 5}
         if "pooler.supabase.com" in db_url:
-            kwargs["connect_args"] = {"prepare_threshold": None}
+            connect_args["prepare_threshold"] = None
+        kwargs["connect_args"] = connect_args
     engine = create_async_engine(db_url, **kwargs)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     return engine, session_factory
 
 
-async def init_db(engine: AsyncEngine, session_factory: async_sessionmaker[AsyncSession]) -> None:
-    """Create tables if needed in dev/test and ensure app_health singleton row exists."""
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+async def init_db(
+    engine: AsyncEngine,
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    create_tables: bool = True,
+) -> None:
+    """Ensure tables (dev/test) and singleton app_health row exist idempotently."""
+    schema_ready = False
+    try:
+        async with session_factory() as probe_session:
+            existing = await probe_session.execute(
+                select(AppHealthModel).where(AppHealthModel.id == 1)
+            )
+            if existing.scalar_one_or_none() is not None:
+                return
+            schema_ready = True
+    except SQLAlchemyError:
+        schema_ready = False
+
+    if not schema_ready and create_tables:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
 
     async with session_factory() as session:
         existing = await session.execute(select(AppHealthModel).where(AppHealthModel.id == 1))
         if existing.scalar_one_or_none() is None:
             session.add(AppHealthModel(id=1, ok=True))
-            await session.commit()
+            try:
+                await session.commit()
+            except IntegrityError:
+                await session.rollback()

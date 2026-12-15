@@ -41,7 +41,7 @@ export function CameraView({
             autoPlay
             playsInline
             muted
-            aria-label="Camera preview"
+            aria-label={t(language, "cameraPreviewLabel")}
           />
           <canvas
             ref={poseCanvasRef}
@@ -104,7 +104,7 @@ export function CameraView({
       {showHud && (
         <div className="camera-hud">
           <span className="pill">
-            <span className="status-dot" /> {t(language, cameraReady ? "cameraOn" : "cameraOff")}
+            <span className="status-dot" aria-hidden="true" /> {t(language, cameraReady ? "cameraOn" : "cameraOff")}
           </span>
           <span className="pill">
             {t(
@@ -138,7 +138,7 @@ export function LeanChart({ values, label }: { values: number[]; label: string }
     <div className="surface chart-wrap">
       <div className="mb-2 flex items-center justify-between">
         <strong>{label}</strong>
-        <span className="pill">°</span>
+        <span className="pill" aria-hidden="true">°</span>
       </div>
       <svg
         viewBox="0 0 600 170"

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import re
 from collections.abc import AsyncGenerator
 from typing import Annotated
 
@@ -15,6 +17,8 @@ from app.config import Settings, get_settings
 from app.services.cache_service import CacheService, StreamBroker
 from app.services.ml_service import MLService
 
+MAX_BEARER_TOKEN_BYTES = 8192
+_SAFE_USER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 _jwks_clients: dict[str, PyJWKClient] = {}
 
 
@@ -22,15 +26,29 @@ def _get_jwks_client(supabase_url: str) -> PyJWKClient:
     jwks_url = f"{supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
     client = _jwks_clients.get(jwks_url)
     if client is None:
-        client = PyJWKClient(jwks_url)
+        client = PyJWKClient(jwks_url, timeout=5)
         _jwks_clients[jwks_url] = client
     return client
 
 
+def _expected_issuer(settings: Settings) -> str | None:
+    base = settings.supabase_url.strip().rstrip("/")
+    return f"{base}/auth/v1" if base else None
+
+
 def decode_supabase_token(token: str, settings: Settings) -> dict:
     """Decode and verify a Supabase access JWT using asymmetric JWKS or HMAC secret."""
+    if not token or len(token) > MAX_BEARER_TOKEN_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or oversized token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     header = jwt.get_unverified_header(token)
     alg = str(header.get("alg") or "").upper()
+    issuer = _expected_issuer(settings)
+    decode_options = {"require": ["exp", "sub"]}
 
     if alg in {"RS256", "ES256"} and settings.supabase_url:
         jwks_client = _get_jwks_client(settings.supabase_url)
@@ -38,33 +56,39 @@ def decode_supabase_token(token: str, settings: Settings) -> dict:
         return jwt.decode(
             token,
             signing_key.key,
-            algorithms=["RS256", "ES256"],
+            algorithms=[alg],
             audience=settings.auth_audience,
+            issuer=issuer,
+            options=decode_options,
         )
 
-    if settings.supabase_jwt_secret and (alg == "HS256" or not alg):
+    if alg == "HS256" and settings.supabase_jwt_secret:
         return jwt.decode(
             token,
             settings.supabase_jwt_secret,
             algorithms=["HS256"],
             audience=settings.auth_audience,
+            issuer=issuer,
+            options=decode_options,
         )
 
-    if settings.supabase_url and alg not in {"HS256"}:
-        jwks_client = _get_jwks_client(settings.supabase_url)
-        signing_key = jwks_client.get_signing_key_from_jwt(token)
-        return jwt.decode(
-            token,
-            signing_key.key,
-            algorithms=["RS256", "ES256"],
-            audience=settings.auth_audience,
+    if not settings.supabase_url and not settings.supabase_jwt_secret:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token verification is not configured on the server",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Token verification is not configured on the server",
+        detail="Unsupported or invalid signing algorithm",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+async def decode_supabase_token_async(token: str, settings: Settings) -> dict:
+    """Offload potentially blocking JWKS HTTP fetches to a worker thread."""
+    return await asyncio.to_thread(decode_supabase_token, token, settings)
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -115,12 +139,13 @@ async def get_current_user_id(
                 headers={"WWW-Authenticate": "Bearer"},
             )
         try:
-            payload = decode_supabase_token(token, settings)
+            payload = await decode_supabase_token_async(token, settings)
             sub = payload.get("sub")
             if not isinstance(sub, str) or not sub.strip():
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Token missing subject",
+                    headers={"WWW-Authenticate": "Bearer"},
                 )
             return sub
         except PyJWTError as exc:
@@ -130,8 +155,10 @@ async def get_current_user_id(
                 headers={"WWW-Authenticate": "Bearer"},
             ) from exc
 
-    if settings.allow_dev_header_auth and x_dev_user_id and x_dev_user_id.strip():
-        return x_dev_user_id.strip()
+    if settings.allow_dev_header_auth and not settings.is_production and x_dev_user_id:
+        candidate = x_dev_user_id.strip()
+        if _SAFE_USER_RE.fullmatch(candidate):
+            return candidate
 
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,

@@ -1,12 +1,14 @@
 """Core REST endpoints: health, ML scoring, adaptive plans, patients, and sessions."""
 
+import logging
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import text
 
 from app.dependencies import AuthUserDep, CacheDep, DbDep, MLDep
 from app.schemas import (
+    SAFE_ID_PATTERN,
     AdaptivePlanRequest,
     AdaptivePlanResponse,
     BatchPredictRequest,
@@ -28,6 +30,7 @@ from app.services.patient_service import PatientService, SessionNotFoundError
 from app.services.plan_service import make_patient_plan
 from app.services.session_service import SessionService
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -43,13 +46,20 @@ class HealthResponse(CamelModel):
 
 @router.get("/health", response_model=HealthResponse, tags=["health"])
 @router.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
-async def health_check(db: DbDep, cache: CacheDep, ml: MLDep) -> HealthResponse:
+async def health_check(
+    response: Response,
+    db: DbDep,
+    cache: CacheDep,
+    ml: MLDep,
+) -> HealthResponse:
     """Return runtime status of DB, Redis/fallback cache, and Random Forest model."""
     db_status = "ok"
     try:
         await db.execute(text("SELECT 1"))
     except Exception:
+        logger.exception("Health check database probe failed")
         db_status = "error"
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 
     redis_ok = await cache.ping()
     return HealthResponse(
@@ -207,12 +217,12 @@ async def search_sessions(
     user_id: AuthUserDep,
     db: DbDep,
     cache: CacheDep,
-    q: str | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
     mode: Mode | None = None,
     exercise: Exercise | None = None,
     reason: Reason | None = None,
     min_form_score: Annotated[int | None, Query(ge=0, le=100)] = None,
-    similar_to: str | None = None,
+    similar_to: Annotated[str | None, Query(max_length=128, pattern=SAFE_ID_PATTERN)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> SessionSearchResponse:
     """Search and rank sessions by full-text tokens, form flags, or kinematic similarity."""

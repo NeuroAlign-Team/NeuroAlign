@@ -142,7 +142,7 @@ async function speakCue(language: Language, key: CueKey): Promise<boolean> {
     return false;
   }
 
-  return new Promise((resolve) => {
+  const settledResult = await new Promise<boolean>((resolve) => {
     let settled = false;
     const settle = (value: boolean) => {
       if (settled) return;
@@ -151,17 +151,25 @@ async function speakCue(language: Language, key: CueKey): Promise<boolean> {
       resolve(value);
     };
     const timer = window.setTimeout(() => settle(false), 2500);
-    if (speech.paused) speech.resume();
-    if (speech.speaking || speech.pending) speech.cancel();
+    try {
+      if (speech.paused) speech.resume();
+      if (speech.speaking || speech.pending) speech.cancel();
 
-    const utterance = new SpeechSynthesisUtterance(t(language, cueText[key]));
-    utterance.lang = voice.lang || (language === "ta" ? "ta-IN" : "en-IN");
-    utterance.voice = voice;
-    utterance.rate = 0.96;
-    utterance.onstart = () => settle(true);
-    utterance.onerror = () => settle(false);
-    speech.speak(utterance);
+      const utterance = new SpeechSynthesisUtterance(t(language, cueText[key]));
+      utterance.lang = voice.lang || (language === "ta" ? "ta-IN" : "en-IN");
+      utterance.voice = voice;
+      utterance.rate = 0.96;
+      utterance.onstart = () => settle(true);
+      utterance.onerror = () => settle(false);
+      speech.speak(utterance);
+    } catch {
+      settle(false);
+    }
   });
+  if (!settledResult) {
+    playFallbackTone(key);
+  }
+  return settledResult;
 }
 
 /** Speaks a movement or form cue in English or Tamil using the browser speech synthesizer. */

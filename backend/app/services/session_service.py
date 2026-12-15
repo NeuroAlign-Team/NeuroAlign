@@ -5,7 +5,9 @@ from __future__ import annotations
 import math
 from datetime import UTC, datetime
 
+from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import SessionSummaryModel
@@ -183,7 +185,10 @@ class SessionService:
         if limit == 100:
             cached = await self._cache.get_json(cache_key)
             if isinstance(cached, list):
-                return [SessionSummaryPayload.model_validate(item) for item in cached]
+                try:
+                    return [SessionSummaryPayload.model_validate(item) for item in cached]
+                except ValidationError:
+                    await self._cache.delete_keys(cache_key)
 
         stmt = (
             select(SessionSummaryModel)
@@ -202,7 +207,10 @@ class SessionService:
 
     async def get_session(self, user_id: str, session_id: str) -> SessionSummaryPayload | None:
         """Fetch a single session if owned by the current user."""
-        row = await self._db.get(SessionSummaryModel, session_id)
+        try:
+            row = await self._db.get(SessionSummaryModel, session_id)
+        except SQLAlchemyError:
+            return None
         if row is None or row.user_id != user_id:
             return None
         return _to_session_payload(row)
@@ -220,10 +228,12 @@ class SessionService:
         limit: int = 50,
     ) -> SessionSearchResponse:
         """Filter sessions by text, reason, form threshold, and kinematic similarity."""
+        scan_limit = max(250, limit * 5)
         stmt = (
             select(SessionSummaryModel)
             .where(SessionSummaryModel.user_id == user_id)
             .order_by(SessionSummaryModel.started_at.desc())
+            .limit(scan_limit)
         )
         if mode:
             stmt = stmt.where(SessionSummaryModel.mode == mode)
@@ -236,7 +246,10 @@ class SessionService:
 
         anchor_vector: list[float] | None = None
         if similar_to:
-            anchor = await self._db.get(SessionSummaryModel, similar_to)
+            try:
+                anchor = await self._db.get(SessionSummaryModel, similar_to)
+            except SQLAlchemyError:
+                anchor = None
             if anchor is not None and anchor.user_id == user_id and anchor.kinematic_vector:
                 anchor_vector = anchor.kinematic_vector
 

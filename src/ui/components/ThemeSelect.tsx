@@ -66,6 +66,7 @@ export function ThemeSelect({
       setOpen(false);
       triggerRef.current?.focus();
     } else if (event.key === "Tab") {
+      if (currentIndex >= 0) triggerRef.current?.focus();
       setOpen(false);
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -98,6 +99,7 @@ export function ThemeSelect({
   }
 
   const listboxId = `${baseId}-options`;
+  const valueId = `${baseId}-value`;
 
   return (
     <div className="theme-select" ref={rootRef} onKeyDown={handleKeyDown} onBlur={handleBlur}>
@@ -107,15 +109,14 @@ export function ThemeSelect({
         type="button"
         role="combobox"
         aria-label={ariaLabelledBy ? undefined : ariaLabel}
-        aria-labelledby={ariaLabelledBy}
+        aria-labelledby={ariaLabelledBy ? `${ariaLabelledBy} ${valueId}` : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls={listboxId}
-        aria-activedescendant={open && focusedIndex >= 0 ? `${baseId}-opt-${focusedIndex}` : undefined}
+        aria-controls={open ? listboxId : undefined}
         aria-required={required}
         onClick={() => setOpen((current) => !current)}
       >
-        <span className={!selected ? "theme-select-placeholder" : ""}>
+        <span id={valueId} className={!selected ? "theme-select-placeholder" : ""}>
           {selected?.label ?? placeholder}
         </span>
         <CaretDown

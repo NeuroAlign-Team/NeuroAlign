@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     cache_ttl_seconds: int = 300
     rate_limit_rpm: int = 120
+    ip_rate_limit_rpm: int = 240
+    max_request_body_bytes: int = 2_097_152
+    ws_max_message_bytes: int = 4096
 
     # ML model path (defaults to shared model.json in the repository)
     ml_model_path: str = str(REPO_ROOT / "src" / "ml" / "model.json")
@@ -53,8 +56,34 @@ class Settings(BaseSettings):
         default_factory=lambda: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
     )
     allowed_headers: list[str] = Field(
-        default_factory=lambda: ["Authorization", "Content-Type", "X-Dev-User-Id"]
+        default_factory=lambda: ["Authorization", "Content-Type"]
     )
+
+    @property
+    def is_production(self) -> bool:
+        """Return True when running in production environment."""
+        return self.environment.strip().lower() == "production"
+
+    @property
+    def cors_headers(self) -> list[str]:
+        """Allow X-Dev-User-Id in CORS preflight only when dev header auth is explicitly on."""
+        headers = [h for h in self.allowed_headers if h.lower() != "x-dev-user-id"]
+        if self.allow_dev_header_auth:
+            headers.append("X-Dev-User-Id")
+        return headers
+
+    @model_validator(mode="after")
+    def _validate_production_guardrails(self) -> "Settings":
+        if self.is_production:
+            if self.allow_dev_header_auth:
+                raise ValueError("ALLOW_DEV_HEADER_AUTH cannot be enabled in production.")
+            if self.debug:
+                raise ValueError("DEBUG cannot be enabled in production.")
+            if not self.supabase_url.strip() and not self.supabase_jwt_secret.strip():
+                raise ValueError(
+                    "Production requires SUPABASE_URL or SUPABASE_JWT_SECRET for JWT verification."
+                )
+        return self
 
 
 @lru_cache

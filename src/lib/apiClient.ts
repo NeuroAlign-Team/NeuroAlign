@@ -4,6 +4,8 @@ import type { PatientPlan } from "@/ui/patientPlan";
 import { supabase } from "./supabase";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+const DEFAULT_TIMEOUT_MS = 8_000;
+const PDF_TIMEOUT_MS = 25_000;
 
 export class BackendUnavailableError extends Error {
   constructor(message = "FastAPI backend is currently unreachable.") {
@@ -33,7 +35,11 @@ async function getAccessToken(): Promise<string | null> {
   return data.session?.access_token ?? null;
 }
 
-async function requestRaw(path: string, init: RequestInit = {}): Promise<Response> {
+async function requestRaw(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+): Promise<Response> {
   const token = await getAccessToken();
   const headers = new Headers(init.headers);
   if (token && !headers.has("Authorization")) {
@@ -43,13 +49,35 @@ async function requestRaw(path: string, init: RequestInit = {}): Promise<Respons
     headers.set("Content-Type", "application/json");
   }
 
+  const controller = new AbortController();
+  const externalSignal = init.signal;
+  const forwardAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener("abort", forwardAbort, { once: true });
+  }
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+
   let response: Response;
   try {
-    response = await fetch(buildUrl(path), { ...init, headers });
+    response = await fetch(buildUrl(path), {
+      ...init,
+      headers,
+      signal: controller.signal,
+    });
   } catch (error) {
     throw new BackendUnavailableError(
-      error instanceof Error ? error.message : "Network error reaching FastAPI backend",
+      controller.signal.aborted
+        ? "Request timed out reaching FastAPI backend"
+        : error instanceof Error
+          ? error.message
+          : "Network error reaching FastAPI backend",
     );
+  } finally {
+    globalThis.clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", forwardAbort);
+    }
   }
 
   if ([502, 503, 504].includes(response.status)) {
@@ -70,9 +98,21 @@ async function requestRaw(path: string, init: RequestInit = {}): Promise<Respons
   return response;
 }
 
-async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await requestRaw(path, init);
-  return (await response.json()) as T;
+async function requestJson<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+): Promise<T> {
+  const response = await requestRaw(path, init, timeoutMs);
+  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+  if (contentType && !contentType.includes("application/json")) {
+    throw new BackendUnavailableError(`Unexpected non-JSON response (${contentType})`);
+  }
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new BackendUnavailableError("Malformed JSON response from backend");
+  }
 }
 
 export interface SessionSearchResult {
@@ -182,10 +222,14 @@ export const apiClient = {
     side?: Side;
     leanHistory?: number[];
   }): Promise<Blob> {
-    const response = await requestRaw("/api/v1/reports/session", {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
+    const response = await requestRaw(
+      "/api/v1/reports/session",
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+      PDF_TIMEOUT_MS,
+    );
     return response.blob();
   },
 
@@ -195,10 +239,14 @@ export const apiClient = {
     plan: PatientPlan | null;
     trend: "improving" | "declining" | "steady" | "insufficient";
   }): Promise<Blob> {
-    const response = await requestRaw("/api/v1/reports/progress", {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
+    const response = await requestRaw(
+      "/api/v1/reports/progress",
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+      PDF_TIMEOUT_MS,
+    );
     return response.blob();
   },
 };

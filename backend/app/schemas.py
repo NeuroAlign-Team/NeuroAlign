@@ -1,9 +1,12 @@
 """Pydantic schemas shared across FastAPI routers, services, and workers."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
+
+MAX_EPOCH_MS = 4_102_444_800_000  # 2100-01-01T00:00:00Z
+SAFE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"
 
 Mode = Literal["stroke", "frozen", "gym"]
 Exercise = Literal["front_raise", "side_raise"]
@@ -24,18 +27,19 @@ class CamelModel(BaseModel):
         alias_generator=to_camel,
         populate_by_name=True,
         from_attributes=True,
+        allow_inf_nan=False,
     )
 
 
 class PredictRepRequest(CamelModel):
     """Repetition kinematic features used by the Random Forest classifier."""
 
-    peak_lean: float
-    peak_shrug: float
-    min_torso: float
-    peak_arm: float
-    duration_ms: float = Field(ge=0)
-    rise_speed: float
+    peak_lean: float = Field(ge=0.0, le=180.0)
+    peak_shrug: float = Field(ge=0.0, le=1000.0)
+    min_torso: float = Field(ge=0.0, le=10.0)
+    peak_arm: float = Field(ge=0.0, le=360.0)
+    duration_ms: float = Field(ge=0.0, le=600_000.0)
+    rise_speed: float = Field(ge=-5000.0, le=5000.0)
 
 
 class PredictRepResponse(CamelModel):
@@ -60,30 +64,30 @@ class BatchPredictResponse(CamelModel):
 class RepEventSchema(CamelModel):
     """Single repetition kinematic summary matching src/types.ts RepEvent."""
 
-    index: int = Field(ge=1)
-    t: float = Field(ge=0)
+    index: int = Field(ge=1, le=5000)
+    t: float = Field(ge=0.0, le=MAX_EPOCH_MS)
     valid: bool
-    reasons: list[Reason] = Field(default_factory=list)
-    peak_arm: float
-    peak_lean: float
-    peak_shrug: float
-    min_torso: float
-    duration_ms: float = Field(ge=0)
-    rise_speed: float
-    ml_label: str | None = None
+    reasons: list[Reason] = Field(default_factory=list, max_length=10)
+    peak_arm: float = Field(ge=0.0, le=360.0)
+    peak_lean: float = Field(ge=0.0, le=180.0)
+    peak_shrug: float = Field(ge=0.0, le=1000.0)
+    min_torso: float = Field(ge=0.0, le=10.0)
+    duration_ms: float = Field(ge=0.0, le=600_000.0)
+    rise_speed: float = Field(ge=-5000.0, le=5000.0)
+    ml_label: str | None = Field(default=None, max_length=32)
 
 
 class SessionSummaryPayload(CamelModel):
     """Persisted exercise session summary matching src/types.ts SessionSummary."""
 
-    id: str = Field(min_length=1, max_length=128)
-    started_at: int = Field(ge=0)
+    id: str = Field(min_length=1, max_length=128, pattern=SAFE_ID_PATTERN)
+    started_at: int = Field(ge=0, le=MAX_EPOCH_MS)
     mode: Mode
     exercise: Exercise
     lang: Language = "en"
-    reps: list[RepEventSchema] = Field(default_factory=list)
-    true_reps: int = Field(ge=0)
-    blocked_reps: int = Field(ge=0)
+    reps: list[RepEventSchema] = Field(default_factory=list, max_length=500)
+    true_reps: int = Field(ge=0, le=5000)
+    blocked_reps: int = Field(ge=0, le=5000)
     form_score: int = Field(ge=0, le=100)
     max_pain_free_angle: int = Field(ge=0, le=180)
 
@@ -109,7 +113,7 @@ class PatientProfilePayload(CamelModel):
     red_flags: bool = False
     consent: bool = True
     baseline_angle: int = Field(default=0, ge=0, le=180)
-    baseline_recorded_at: int | None = None
+    baseline_recorded_at: int | None = Field(default=None, ge=0, le=MAX_EPOCH_MS)
 
 
 class PatientProfileResponse(PatientProfilePayload):
@@ -121,7 +125,7 @@ class PatientProfileResponse(PatientProfilePayload):
 class SessionCheckinPayload(CamelModel):
     """Post-session pain and perceived difficulty check-in."""
 
-    session_id: str = Field(min_length=1, max_length=128)
+    session_id: str = Field(min_length=1, max_length=128, pattern=SAFE_ID_PATTERN)
     side: Side
     seated: bool = True
     pain_after: int = Field(ge=0, le=10)
@@ -161,10 +165,12 @@ class SessionReportRequest(CamelModel):
     """Request body for generating a single session PDF report."""
 
     summary: SessionSummaryPayload
-    mode_name: str | None = None
-    exercise_name: str | None = None
+    mode_name: str | None = Field(default=None, max_length=80)
+    exercise_name: str | None = Field(default=None, max_length=80)
     side: Side = "right"
-    lean_history: list[float] = Field(default_factory=list)
+    lean_history: list[Annotated[float, Field(ge=-180.0, le=180.0)]] = Field(
+        default_factory=list, max_length=1000
+    )
 
 
 class ProgressReportEntry(CamelModel):
@@ -178,7 +184,7 @@ class ProgressReportRequest(CamelModel):
     """Request body for generating an account-scoped progress PDF report."""
 
     profile: PatientProfilePayload
-    entries: list[ProgressReportEntry] = Field(default_factory=list)
+    entries: list[ProgressReportEntry] = Field(default_factory=list, max_length=100)
     plan: AdaptivePlanResponse | None = None
     trend: Literal["improving", "declining", "steady", "insufficient"] = "insufficient"
 

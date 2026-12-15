@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -17,10 +18,31 @@ BORDER = (218, 222, 226)
 GREEN = (20, 151, 119)
 RED = (185, 82, 83)
 
+_CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
+
+
+def _clean_pdf_text(text: str, *, max_len: int = 120) -> str:
+    """Strip control characters and normalize text into safe printable Latin-1."""
+    cleaned = _CTRL_CHARS_RE.sub(" ", text or "")
+    cleaned = (
+        cleaned.replace("\u202f", " ")
+        .replace("\u00a0", " ")
+        .replace("\u00b7", "-")
+        .replace("\u2014", "-")
+        .replace("\u2013", "-")
+        .replace("\u00b0", " deg")
+        .strip()
+    )
+    ascii_safe = cleaned.encode("latin-1", errors="replace").decode("latin-1")
+    return ascii_safe[:max_len]
+
 
 def _format_timestamp(ts_ms: int) -> str:
-    dt = datetime.fromtimestamp(ts_ms / 1000.0, tz=UTC)
-    return dt.strftime("%Y-%m-%d %H:%M UTC")
+    try:
+        dt = datetime.fromtimestamp(ts_ms / 1000.0, tz=UTC)
+        return dt.strftime("%Y-%m-%d %H:%M UTC")
+    except (OverflowError, OSError, ValueError):
+        return "Recent session"
 
 
 def _label_reason(reasons: list[str]) -> str:
@@ -81,14 +103,20 @@ class _NeuroAlignPDF(FPDF):
 def build_session_pdf(req: SessionReportRequest, brand_mark_path: str | None = None) -> bytes:
     """Render an A4 PDF session report matching NeuroAlign's client PDF content."""
     summary = req.summary
-    mode_name = req.mode_name or {
+    default_mode = {
         "frozen": "Frozen shoulder",
         "gym": "Gym form",
         "stroke": "Stroke seated",
     }[summary.mode]
-    exercise_name = req.exercise_name or (
+    mode_name = _clean_pdf_text(req.mode_name, max_len=60) if req.mode_name else default_mode
+    mode_name = mode_name or default_mode
+    default_exercise = (
         "Side lateral raise" if summary.exercise == "side_raise" else "Front arm raise"
     )
+    exercise_name = (
+        _clean_pdf_text(req.exercise_name, max_len=60) if req.exercise_name else default_exercise
+    )
+    exercise_name = exercise_name or default_exercise
     side_label = "Left arm" if req.side == "left" else "Right arm"
     started_str = _format_timestamp(summary.started_at)
     subtitle = f"{mode_name}  -  {exercise_name}  -  {side_label}  -  {started_str}"

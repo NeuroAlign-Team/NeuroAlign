@@ -41,7 +41,9 @@ def make_auth_headers(user_id: str, *, expired: bool = False) -> dict[str, str]:
 def test_settings() -> Settings:
     """Provide isolated test settings."""
     return Settings(
+        _env_file=None,
         database_url="sqlite+aiosqlite:///:memory:",
+        supabase_url="",
         supabase_jwt_secret=TEST_JWT_SECRET,
         allow_dev_header_auth=False,
         rate_limit_rpm=120,

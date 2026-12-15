@@ -33,12 +33,49 @@ const reachCeilings: Record<PatientReach, number> = { none: 0, waist: 45, chest:
 const PROFILE_CACHE_PREFIX = "neuroalign.patient-profile.v1.";
 const CHECKINS_CACHE_PREFIX = "neuroalign.session-checkins.v1.";
 
+function isValidPatientProfile(value: unknown): value is PatientProfile {
+  if (!value || typeof value !== "object") return false;
+  const p = value as Partial<PatientProfile>;
+  return (
+    (p.condition === "stroke" || p.condition === "frozen" || p.condition === "fracture" || p.condition === "general")
+    && (p.side === "left" || p.side === "right")
+    && typeof p.painToday === "number"
+    && Number.isFinite(p.painToday)
+    && (p.reach === "none" || p.reach === "waist" || p.reach === "chest" || p.reach === "shoulder" || p.reach === "above")
+    && typeof p.seated === "boolean"
+    && typeof p.therapistRestriction === "boolean"
+    && typeof p.redFlags === "boolean"
+    && p.consent === true
+    && typeof p.baselineAngle === "number"
+    && Number.isFinite(p.baselineAngle)
+  );
+}
+
+function isValidCheckin(value: unknown): value is SessionCheckin {
+  if (!value || typeof value !== "object") return false;
+  const c = value as Partial<SessionCheckin>;
+  return (
+    typeof c.sessionId === "string"
+    && c.sessionId.length > 0
+    && (c.side === "left" || c.side === "right")
+    && typeof c.seated === "boolean"
+    && typeof c.painAfter === "number"
+    && Number.isFinite(c.painAfter)
+    && typeof c.difficulty === "number"
+    && Number.isFinite(c.difficulty)
+    && typeof c.createdAt === "number"
+    && Number.isFinite(c.createdAt)
+  );
+}
+
 function readCachedProfile(userId: string): PatientProfile | null | undefined {
   if (typeof window === "undefined") return undefined;
   try {
     const raw = localStorage.getItem(`${PROFILE_CACHE_PREFIX}${userId}`);
     if (raw === null) return undefined;
-    return JSON.parse(raw) as PatientProfile | null;
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null) return null;
+    return isValidPatientProfile(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
@@ -58,10 +95,35 @@ function readCachedCheckins(userId: string): SessionCheckin[] {
   try {
     const raw = localStorage.getItem(`${CHECKINS_CACHE_PREFIX}${userId}`);
     const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(parsed) ? (parsed as SessionCheckin[]) : [];
+    return Array.isArray(parsed) ? parsed.filter(isValidCheckin) : [];
   } catch {
     return [];
   }
+}
+
+function safeDateTag(timestampMs: number): string {
+  if (!Number.isFinite(timestampMs)) return new Date().toISOString().slice(0, 10);
+  const dt = new Date(timestampMs);
+  return Number.isNaN(dt.getTime()) ? new Date().toISOString().slice(0, 10) : dt.toISOString().slice(0, 10);
+}
+
+function safeFormatDateTime(timestampMs: number, locale: string): string {
+  if (!Number.isFinite(timestampMs)) return "—";
+  const dt = new Date(timestampMs);
+  return Number.isNaN(dt.getTime()) ? "—" : dt.toLocaleString(locale);
+}
+
+function safeFormatDate(timestampMs: number, locale: string): string {
+  if (!Number.isFinite(timestampMs)) return "—";
+  const dt = new Date(timestampMs);
+  return Number.isNaN(dt.getTime()) ? "—" : dt.toLocaleDateString(locale);
+}
+
+function scrollBehavior(): ScrollBehavior {
+  if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return "auto";
+  }
+  return "smooth";
 }
 
 function writeCachedCheckins(userId: string, checkins: SessionCheckin[]) {
@@ -168,12 +230,21 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
   const [searchingHistory, setSearchingHistory] = useState(false);
 
   const accountLoadPromiseRef = useRef<Promise<PatientProfile | null> | null>(null);
+  const navigationRequestIdRef = useRef(0);
   const checkinBoxRef = useRef<HTMLDivElement>(null);
+  const continueButtonRef = useRef<HTMLButtonElement>(null);
+  const beginSessionButtonRef = useRef<HTMLButtonElement>(null);
+  const historySearchInputRef = useRef<HTMLInputElement>(null);
+  const [restAnnouncement, setRestAnnouncement] = useState("");
+  const prevRestSecondsRef = useRef(0);
   const intakeConditionLabelId = useId();
   const intakeArmLabelId = useId();
   const intakeReachLabelId = useId();
+  const intakePainInputId = useId();
   const intakeRestrictionLabelId = useId();
   const difficultyLabelId = useId();
+  const checkinPainInputId = useId();
+  const planTitleId = useId();
 
   const session = useSession({
     userId,
@@ -331,16 +402,55 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
 
   useEffect(() => {
     if (screen !== "calibration") return;
-    if (session.cameraStatus !== "ready") {
+    if (session.cameraStatus !== "ready" && session.cameraStatus !== "requesting") {
       setScreen("placement");
       return;
     }
-    session.startCalibration();
+    if (session.cameraStatus === "ready") {
+      session.startCalibration();
+    }
   }, [screen, session.cameraStatus]);
 
   useEffect(() => {
     if (screen === "summary") session.stopCamera();
   }, [screen]);
+
+  useEffect(() => {
+    const titles: Record<Screen, UiMessageKey> = {
+      intake: "intakeTitle",
+      home: "appName",
+      setup: "setUp",
+      placement: "placement",
+      calibration: "calibration",
+      exercise: "exerciseTitle",
+      summary: "summaryTitle",
+      history: "historyTitle",
+    };
+    const appTitle = copy("appName");
+    const pageTitle = copy(titles[screen]);
+    document.title = screen === "home" ? appTitle : `${pageTitle} — ${appTitle}`;
+  }, [language, screen]);
+
+  useEffect(() => {
+    if (screen === "placement" && session.cameraStatus === "ready") {
+      continueButtonRef.current?.focus();
+    }
+  }, [screen, session.cameraStatus]);
+
+  useEffect(() => {
+    if (screen === "calibration" && session.reachReady) {
+      beginSessionButtonRef.current?.focus();
+    }
+  }, [screen, session.reachReady]);
+
+  useEffect(() => {
+    const prev = prevRestSecondsRef.current;
+    const curr = session.restSecondsLeft;
+    prevRestSecondsRef.current = curr;
+    if (curr > 0 && prev === 0) setRestAnnouncement(copy("restStarted"));
+    else if (curr === 10 && prev !== 10) setRestAnnouncement(copy("restTenSeconds"));
+    else if (curr === 0 && prev > 0) setRestAnnouncement(copy("restComplete"));
+  }, [language, session.restSecondsLeft]);
 
   const activeNavigation: NavigationValue = screen === "home"
     ? "home"
@@ -360,15 +470,17 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
 
   async function navigate(value: string) {
     const next = value as NavigationValue;
+    const reqId = ++navigationRequestIdRef.current;
     setReportError(false);
     if (needsCheckinOnSummary) {
       setCheckinRequired(true);
-      checkinBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      checkinBoxRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
       return;
     }
     let resolvedProfile = patientProfile;
     if (!resolvedProfile && accountLoadPromiseRef.current) {
       resolvedProfile = await accountLoadPromiseRef.current;
+      if (navigationRequestIdRef.current !== reqId) return;
     }
     if (!resolvedProfile) {
       if (next === "home") setScreen("home");
@@ -393,15 +505,17 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
   }
 
   async function beginSetup() {
+    const reqId = ++navigationRequestIdRef.current;
     setReportError(false);
     if (needsCheckinOnSummary) {
       setCheckinRequired(true);
-      checkinBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      checkinBoxRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
       return;
     }
     let resolvedProfile = patientProfile;
     if (!resolvedProfile && accountLoadPromiseRef.current) {
       resolvedProfile = await accountLoadPromiseRef.current;
+      if (navigationRequestIdRef.current !== reqId) return;
     }
     if (!resolvedProfile || patientStopReason(resolvedProfile, language)) { setScreen("intake"); return; }
     void unlockAudio();
@@ -483,7 +597,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `neuroalign-session-${new Date(session.summary.startedAt).toISOString().slice(0, 10)}.pdf`;
+      link.download = `neuroalign-session-${safeDateTag(session.summary.startedAt)}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -580,12 +694,14 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
 
   const trimmedHistoryQuery = historyQuery.trim();
   const visibleHistory = trimmedHistoryQuery ? (searchedHistory ?? session.history) : session.history;
+  const isExerciseAlert = Boolean(session.wrongHand || session.exerciseMismatch || session.light === "red");
 
   return (
     <div className="app-shell">
+      <a href="#main-content" className="skip-link">{copy("skipToMain")}</a>
       <div className="app-frame">
         <Header language={language} onLanguageChange={setLanguage} navigation={activeNavigation} onNavigate={(value) => void navigate(value)} />
-        <main className="screen-wrap" key={screen}>
+        <main id="main-content" tabIndex={-1} className="screen-wrap" key={screen}>
           <div className="screen-transition flex min-h-full flex-1 flex-col">
             {screen === "intake" && (
               <section className="intake-screen" aria-labelledby="intake-title">
@@ -610,10 +726,21 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                         { value: "none", label: copy("reachNone") }, { value: "waist", label: copy("reachWaist") }, { value: "chest", label: copy("reachChest") }, { value: "shoulder", label: copy("reachShoulder") }, { value: "above", label: copy("reachAbove") },
                       ]} />
                     </div>
-                    <label className="intake-field"><span>{copy("intakePain")} · {painToday}/10</span>
-                      <input className="intake-range" type="range" min="0" max="10" step="1" value={painToday} onChange={(event) => setPainToday(Number(event.target.value))} aria-label={copy("intakePain")} />
-                      <span className="intake-range-labels"><span>0</span><span>10</span></span>
-                    </label>
+                    <div className="intake-field">
+                      <label htmlFor={intakePainInputId}>{copy("intakePain")} · {painToday}/10</label>
+                      <input
+                        id={intakePainInputId}
+                        className="intake-range"
+                        type="range"
+                        min="0"
+                        max="10"
+                        step="1"
+                        aria-valuetext={`${painToday} / 10`}
+                        value={painToday}
+                        onChange={(event) => setPainToday(Number(event.target.value))}
+                      />
+                      <span className="intake-range-labels" aria-hidden="true"><span>0</span><span>10</span></span>
+                    </div>
                     <div className="intake-field">
                       <span id={intakeRestrictionLabelId}>{copy("intakeRestriction")}</span>
                       <ThemeSelect value={restrictionAnswer} ariaLabel={copy("intakeRestriction")} ariaLabelledBy={intakeRestrictionLabelId} placeholder={copy("chooseRestriction")} required onChange={(value) => setRestrictionAnswer(value as "yes" | "no")} options={[
@@ -729,15 +856,15 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                       </div>
                     </div>
                   </div>
-                  {session.patientPlan && <aside className="surface patient-plan-card" aria-live="polite">
-                    <div className="patient-plan-heading"><span className="eyebrow">{copy("planTitle")}</span><span className={`patient-plan-status is-${session.patientPlan.status}`}>{copy(session.patientPlan.status === "ready" ? "planReady" : session.patientPlan.status === "assessment" ? "planNeedsAssessment" : "planPaused")}</span></div>
+                  {session.patientPlan && <section className="surface patient-plan-card" aria-labelledby={planTitleId}>
+                    <div className="patient-plan-heading"><span className="eyebrow" id={planTitleId}>{copy("planTitle")}</span><span className={`patient-plan-status is-${session.patientPlan.status}`}>{copy(session.patientPlan.status === "ready" ? "planReady" : session.patientPlan.status === "assessment" ? "planNeedsAssessment" : "planPaused")}</span></div>
                     {session.patientPlan.status === "ready" ? <div className="patient-plan-details">
                       <strong>{copy("planLevel")} {session.patientPlan.level}</strong>
                       <span>{session.patientPlan.targetAngle}° · {session.patientPlan.reps} × {session.patientPlan.sets} · {session.patientPlan.restSeconds}s {copy("planRest")}</span>
                       <span>{copy(`planAdjustment${session.patientPlan.adjustment.charAt(0).toUpperCase()}${session.patientPlan.adjustment.slice(1)}` as UiMessageKey)}</span>
                     </div> : <p>{copy(session.patientPlan.status === "assessment" ? "planAssessmentHint" : "planPausedHint")}</p>}
                     <small>{copy("planDisclaimer")}</small>
-                  </aside>}
+                  </section>}
                 </div>
                 <div className="step-footer">
                   <button className="quiet-button" type="button" onClick={() => setScreen("home")}><ArrowLeft size={18} /> {copy("navHome")}</button>
@@ -760,13 +887,13 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                 <StepProgress current={1} language={language} />
                 <div className="placement-heading-row">
                   <ScreenHeading id="placement-title" eyebrow={`${modeName(mode, language)} — ${exerciseName(exercise, language)}`} title={copy("placement")} description={copy("placementLead")} className="placement-heading" />
-                  <div className="placement-edition" aria-label="Step 2 of 3"><span>02</span><i /><span>03</span></div>
+                  <div className="placement-edition" aria-hidden="true"><span>02</span><i /><span>03</span></div>
                 </div>
                 <div className="placement-layout">
                   <div className="placement-stage">
                     <div className="placement-stage-heading">
                       <span className="placement-stage-label">{copy("cameraPreview")}</span>
-                      <span className="placement-stage-status" data-ready={session.cameraStatus === "ready"}><i className={session.cameraStatus === "ready" ? "is-ready" : ""} />{copy(session.cameraStatus === "ready" ? "cameraReady" : session.cameraStatus === "requesting" ? "loadingCamera" : "cameraOff")}</span>
+                      <span className="placement-stage-status" role="status" aria-live="polite" data-ready={session.cameraStatus === "ready"}><i aria-hidden="true" className={session.cameraStatus === "ready" ? "is-ready" : ""} />{copy(session.cameraStatus === "ready" ? "cameraReady" : session.cameraStatus === "requesting" ? "loadingCamera" : "cameraOff")}</span>
                     </div>
                     <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} onSwitchCamera={() => void session.switchCamera()} cameraFacingMode={session.cameraFacingMode} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} placeholder="camera" />
                     {session.cameraStatus === "denied" || session.cameraStatus === "missing" || session.cameraStatus === "error" ? (
@@ -796,8 +923,8 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                         <VideoCamera size={19} /> {copy(session.cameraStatus === "requesting" ? "loadingCamera" : "enableCamera")}
                       </button>
                     )}
-                    <button className="primary-button" type="button" onClick={() => { void unlockAudio(); setScreen("calibration"); }} disabled={session.cameraStatus !== "ready"}>
-                      {copy("continue")} <ArrowRight size={19} weight="bold" />
+                    <button ref={continueButtonRef} className="primary-button" type="button" onClick={() => { void unlockAudio(); setScreen("calibration"); }} disabled={session.cameraStatus !== "ready"}>
+                      {copy("continue")} <ArrowRight size={19} weight="bold" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -813,7 +940,16 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                     <h1 className="screen-heading" id="calibration-title">{session.measuringReach || (session.calibrationReady && !session.reachReady) ? copy("rangeMeasureTitle") : session.reachReady ? copy("reachReady") : copy("holdStill")}</h1>
                     <p className="screen-description">{session.measuringReach || (session.calibrationReady && !session.reachReady) ? copy("baselineLead") : session.reachReady ? copy("rangeCompleteLead") : copy("calibrationLead")}</p>
                     <div className="calibration-readout">
-                      <div className="calibration-orbit" role="progressbar" aria-label={copy(session.measuringReach ? "reachChecking" : "calibrationProgress")} aria-valuenow={session.measuringReach ? session.reachProgress : session.calibrationProgress} aria-valuemin={0} aria-valuemax={100} style={{ background: `conic-gradient(var(--green) ${session.reachReady ? 100 : session.measuringReach ? session.reachProgress : session.calibrationProgress}%, rgba(255,254,242,.12) 0)` }}>
+                      <div
+                        className="calibration-orbit"
+                        role="progressbar"
+                        aria-label={copy(session.measuringReach ? "reachChecking" : "calibrationProgress")}
+                        aria-valuenow={session.reachReady ? 100 : session.measuringReach ? session.reachProgress : session.calibrationProgress}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuetext={session.reachReady ? `${session.measuredReach}°` : session.measuringReach ? `${session.reachProgress}%` : `${session.calibrationProgress}%`}
+                        style={{ background: `conic-gradient(var(--green) ${session.reachReady ? 100 : session.measuringReach ? session.reachProgress : session.calibrationProgress}%, rgba(255,254,242,.12) 0)` }}
+                      >
                         <div className="calibration-orbit-core">
                           {session.reachReady ? (
                             <><strong>{`${session.measuredReach}°`}</strong><span>{copy("observedReach")}</span></>
@@ -827,7 +963,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                         </div>
                       </div>
                       <div className="calibration-readout-copy">
-                        <span className="calibration-status"><i className={session.reachReady || session.calibrationReady ? "is-ready" : ""} />{session.measuringReach ? copy("reachChecking") : session.reachReady ? copy("reachReady") : session.calibrationReady ? copy("calibrationReady") : copy("calibrating")}</span>
+                        <span className="calibration-status" role="status" aria-live="polite"><i aria-hidden="true" className={session.reachReady || session.calibrationReady ? "is-ready" : ""} />{session.measuringReach ? copy("reachChecking") : session.reachReady ? copy("reachReady") : session.calibrationReady ? copy("calibrationReady") : copy("calibrating")}</span>
                         {!session.calibrationReady && session.calibrationHint === "moved" && <span className="text-sm text-[#f0ca7d]" role="status">{copy("calibrationHoldStill")}</span>}
                         {!session.reachReady && (session.calibrationReady ? !session.armVisible : session.calibrationHint === "low_visibility") && <span className="text-sm text-[#f0ca7d]" role="status">{copy("calibrationVisibility")}</span>}
                         {session.reachReady && <span className="quiet text-sm">{copy("baselineNotice")}</span>}
@@ -837,7 +973,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                   <div className="calibration-stage">
                     <div className="calibration-stage-heading">
                       <span className="placement-stage-label">{copy("cameraPreview")}</span>
-                      <span className="placement-stage-status" data-ready={session.cameraStatus === "ready"}><i className={session.cameraStatus === "ready" ? "is-ready" : ""} />{copy(session.cameraStatus === "ready" ? "cameraReady" : "cameraOff")}</span>
+                      <span className="placement-stage-status" data-ready={session.cameraStatus === "ready"}><i aria-hidden="true" className={session.cameraStatus === "ready" ? "is-ready" : ""} />{copy(session.cameraStatus === "ready" ? "cameraReady" : "cameraOff")}</span>
                     </div>
                     <div className="calibration-preview">
                       <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} onSwitchCamera={() => void session.switchCamera()} cameraFacingMode={session.cameraFacingMode} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} />
@@ -846,7 +982,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                 </div>
                 {session.visionError && <div role="alert" className="mb-4 flex items-center justify-between gap-4 rounded-2xl border border-[#e5908d]/25 bg-[#e5908d]/[.07] p-4 text-sm text-[#f2d2ce]"><span>{copy("visionError")}</span><button className="quiet-button" type="button" onClick={() => session.calibrationReady ? session.startReachAssessment() : session.startCalibration()}>{copy("retry")}</button></div>}
                 <div className="step-footer">
-                  <button className="quiet-button" type="button" onClick={() => setScreen("placement")}><ArrowLeft size={18} /> {copy("placementStep")}</button>
+                  <button className="quiet-button" type="button" onClick={() => setScreen("placement")}><ArrowLeft size={18} aria-hidden="true" /> {copy("placementStep")}</button>
                   <div className="button-row">
                     {session.calibrationReady && !session.reachReady && (
                       <button className="secondary-button" type="button" onClick={() => { void unlockAudio(); session.startReachAssessment(); }} disabled={session.measuringReach}>
@@ -854,12 +990,13 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                       </button>
                     )}
                     <button
+                      ref={beginSessionButtonRef}
                       className="primary-button"
                       type="button"
                       disabled={!session.calibrationReady || !session.reachReady || session.measuringReach || session.patientPlan?.status !== "ready" || !session.patientPlan.exercises.includes(exercise)}
                       onClick={() => { void unlockAudio(); if (session.startSession()) setScreen("exercise"); }}
                     >
-                      {session.calibrationReady ? copy("beginSession") : copy("waitingForCalibration")} <Play size={18} weight="fill" />
+                      {session.calibrationReady ? copy("beginSession") : copy("waitingForCalibration")} <Play size={18} weight="fill" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -870,14 +1007,29 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
               <section className="flex flex-1 flex-col" aria-labelledby="exercise-title">
                 <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                   <div><div className="eyebrow">{practiceLabel(mode, patientProfile?.seated ?? true, language)} · {exerciseName(exercise, language)}</div><h1 className="screen-heading mb-0" id="exercise-title">{copy("exerciseTitle")}</h1></div>
-                  <span className="pill"><span className="status-dot" /> {copy("cameraOn")}</span>
+                  <span className="pill"><span className="status-dot" aria-hidden="true" /> {copy("cameraOn")}</span>
+                </div>
+                <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+                  {session.trueReps > 0 ? `${session.trueReps} ${copy("cleanRepsLabel")}` : ""}
+                </div>
+                <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+                  {restAnnouncement}
                 </div>
                 {session.audioWarning && <p className="intake-stop mb-3" role="status">{copy("tamilAudioUnavailable")}</p>}
+                {(session.cameraStatus === "denied" || session.cameraStatus === "missing" || session.cameraStatus === "error") && (
+                  <div role="alert" className="mb-3 flex items-start gap-2 rounded-2xl border border-[#e5908d]/25 bg-[#e5908d]/[.07] p-4 text-sm text-[#f2d2ce]"><WarningCircle size={20} className="mt-0.5 shrink-0" aria-hidden="true" />{copy(session.cameraError)}</div>
+                )}
                 <div className="training-layout">
                   <div>
                     <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} onSwitchCamera={() => void session.switchCamera()} cameraFacingMode={session.cameraFacingMode} light={session.wrongHand || session.exerciseMismatch ? "red" : session.light} cameraReady={session.cameraStatus === "ready"} language={language} />
-                    <div className="feedback-banner mt-4" data-light={session.wrongHand || session.exerciseMismatch ? "red" : session.light} role="status" aria-live="polite">
-                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white/[.06]">
+                    <div
+                      className="feedback-banner mt-4"
+                      data-light={isExerciseAlert ? "red" : session.light}
+                      role={isExerciseAlert ? "alert" : "status"}
+                      aria-live={isExerciseAlert ? "assertive" : "polite"}
+                      aria-atomic="true"
+                    >
+                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white/[.06]" aria-hidden="true">
                         {session.light === "green" && !session.wrongHand && !session.exerciseMismatch ? <CheckCircle size={23} weight="fill" className="text-[#79ba94]" /> : <WarningCircle size={23} weight="fill" className={session.light === "red" || session.wrongHand || session.exerciseMismatch ? "text-[#e5908d]" : "text-[#e3b969]"} />}
                       </span>
                       <div>
@@ -891,7 +1043,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                         <div className="mt-1 text-xs text-[#bac4cc]">{copy("ruleCheck")} · {copy(session.light === "green" && !session.wrongHand && !session.exerciseMismatch ? "readyStatus" : session.light === "yellow" && !session.wrongHand && !session.exerciseMismatch ? "adjust" : "formCheck")}</div>
                       </div>
                     </div>
-                    {session.patientPlan?.status === "ready" && <div className="patient-dose-progress" role="status" aria-live="polite">
+                    {session.patientPlan?.status === "ready" && <div className="patient-dose-progress">
                       <strong>{session.restSecondsLeft > 0 ? `${copy("resting")} · ${session.restSecondsLeft}s` : session.doseComplete ? copy("goalReached") : `${copy("set")} ${Math.min(session.completedSets + 1, session.patientPlan.sets)} / ${session.patientPlan.sets}`}</strong>
                       {session.restSecondsLeft > 0 ? (
                         <button className="quiet-button" type="button" onClick={session.skipRest}>{copy("skipRest")}</button>
@@ -900,13 +1052,13 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                       )}
                     </div>}
                   </div>
-                  <aside className="training-sidebar" aria-label="Session feedback">
+                  <aside className="training-sidebar" aria-label={copy("sessionFeedbackLabel")}>
                     <div className="metric-grid">
                       <div className="metric-card"><div className="metric-label">{copy("trueReps")}</div><div className="metric-value text-[#79ba94]">{session.trueReps}</div></div>
                       <div className="metric-card"><div className="metric-label">{copy("blockedReps")}</div><div className="metric-value text-[#e5908d]">{session.blockedReps}</div></div>
                     </div>
                     <div className="surface model-signal" role="status" aria-live="polite">
-                      <div className="model-signal-heading"><span className="status-dot" /><strong>{copy("modelSignal")}</strong></div>
+                      <div className="model-signal-heading"><span className="status-dot" aria-hidden="true" /><strong>{copy("modelSignal")}</strong></div>
                       <div className="model-signal-value">
                         {session.latestModelLabel
                           ? `${copy("modelEstimate")}: ${copy(modelLabelCopy[session.latestModelLabel] ?? "modelWaiting")}`
@@ -935,7 +1087,21 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                   <div ref={checkinBoxRef} className="surface session-checkin">
                     <div className="session-checkin-heading"><strong>{copy("checkinTitle")}</strong><span className="quiet intake-disclaimer">{copy("reportNotice")}</span></div>
                     <div className="intake-grid">
-                      <label className="intake-field"><span>{copy("painAfter")} · {checkinPain}/10</span><input className="intake-range" type="range" min="0" max="10" step="1" value={checkinPain} onChange={(event) => setCheckinPain(Number(event.target.value))} /><span className="intake-range-labels"><span>0</span><span>10</span></span></label>
+                      <div className="intake-field">
+                        <label htmlFor={checkinPainInputId}>{copy("painAfter")} · {checkinPain}/10</label>
+                        <input
+                          id={checkinPainInputId}
+                          className="intake-range"
+                          type="range"
+                          min="0"
+                          max="10"
+                          step="1"
+                          aria-valuetext={`${checkinPain} / 10`}
+                          value={checkinPain}
+                          onChange={(event) => setCheckinPain(Number(event.target.value))}
+                        />
+                        <span className="intake-range-labels" aria-hidden="true"><span>0</span><span>10</span></span>
+                      </div>
                       <div className="intake-field">
                         <span id={difficultyLabelId}>{copy("difficultyAfter")}</span>
                         <ThemeSelect value={String(checkinDifficulty)} ariaLabel={copy("difficultyAfter")} ariaLabelledBy={difficultyLabelId} placeholder={copy("chooseDifficulty")} onChange={(value) => setCheckinDifficulty(Number(value))} options={[
@@ -946,8 +1112,8 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                     {checkinError && <p className="intake-stop" role="alert">{copy("intakeStorageError")}</p>}
                     {checkinRequired && <p className="intake-stop" role="alert">{copy("checkinRequired")}</p>}
                     <div className="button-row session-checkin-actions">
-                      <button className="quiet-button" type="button" onClick={() => { setCheckinDismissed(true); setCheckinRequired(false); }}>{copy("skipCheckin")}</button>
-                      <button className="primary-button" type="button" onClick={() => void saveCheckin()} disabled={checkinSaving || checkinDifficulty === ""}>{checkinSaving ? copy("intakeSaving") : copy("saveCheckin")} <ArrowRight size={18} /></button>
+                      <button className="quiet-button" type="button" onClick={() => { setCheckinDismissed(true); setCheckinRequired(false); document.getElementById("summary-title")?.focus(); }}>{copy("skipCheckin")}</button>
+                      <button className="primary-button" type="button" onClick={() => void saveCheckin()} disabled={checkinSaving || checkinDifficulty === ""}>{checkinSaving ? copy("intakeSaving") : copy("saveCheckin")} <ArrowRight size={18} aria-hidden="true" /></button>
                     </div>
                   </div>
                 ) : checkinSaved ? <p className="checkin-saved" role="status">{copy("checkinSaved")}</p> : null)}
@@ -961,17 +1127,17 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                 </div>
                 <div className="section-gap"><LeanChart values={session.leanHistory} label={copy("lean")} /></div>
                 <div className="step-footer print:hidden">
-                  <span className="quiet text-sm">{new Date(session.summary.startedAt).toLocaleString(language === "ta" ? "ta-IN" : "en-IN")} · {copy("reportNotice")}</span>
+                  <span className="quiet text-sm">{safeFormatDateTime(session.summary.startedAt, language === "ta" ? "ta-IN" : "en-IN")} · {copy("reportNotice")}</span>
                   <div className="button-row">
-                    <button className="secondary-button" type="button" onClick={() => void downloadPdf()} disabled={creatingReport}><DownloadSimple size={19} /> {creatingReport ? (language === "ta" ? "தயாராகிறது…" : "Preparing…") : copy("downloadReport")}</button>
-                    <button className="primary-button" type="button" disabled={needsCheckinOnSummary} onClick={() => { session.resetSession(); void beginSetup(); }}>{copy("newSession")} <ArrowRight size={19} /></button>
+                    <button className="secondary-button" type="button" onClick={() => void downloadPdf()} disabled={creatingReport}><DownloadSimple size={19} aria-hidden="true" /> {creatingReport ? (language === "ta" ? "தயாராகிறது…" : "Preparing…") : copy("downloadReport")}</button>
+                    <button className="primary-button" type="button" disabled={needsCheckinOnSummary} onClick={() => { session.resetSession(); void beginSetup(); }}>{copy("newSession")} <ArrowRight size={19} aria-hidden="true" /></button>
                   </div>
                 </div>
               </section>
             )}
 
             {screen === "summary" && !session.summary && (
-              <section className="flex flex-1 flex-col justify-center"><ScreenHeading id="summary-title" eyebrow={copy("navReport")} title={copy("navReport")} description={copy("reportEmpty")} /><button className="primary-button w-fit" type="button" onClick={() => void beginSetup()}>{copy("startSession")} <ArrowRight size={18} /></button></section>
+              <section className="flex flex-1 flex-col justify-center" aria-labelledby="summary-title"><ScreenHeading id="summary-title" eyebrow={copy("navReport")} title={copy("summaryTitle")} description={copy("reportEmpty")} /><button className="primary-button w-fit" type="button" onClick={() => void beginSetup()}>{copy("startSession")} <ArrowRight size={18} aria-hidden="true" /></button></section>
             )}
 
             {screen === "history" && (
@@ -984,6 +1150,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                         <label className="history-search-field">
                           <MagnifyingGlass size={17} className="history-search-icon" aria-hidden="true" />
                           <input
+                            ref={historySearchInputRef}
                             type="search"
                             className="history-search-input"
                             value={historyQuery}
@@ -993,7 +1160,14 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                           />
                         </label>
                         {trimmedHistoryQuery && (
-                          <button type="button" className="quiet-button" onClick={() => setHistoryQuery("")}>
+                          <button
+                            type="button"
+                            className="quiet-button"
+                            onClick={() => {
+                              setHistoryQuery("");
+                              historySearchInputRef.current?.focus();
+                            }}
+                          >
                             {language === "ta" ? "அழி" : "Clear"}
                           </button>
                         )}
@@ -1001,11 +1175,18 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                     )}
                     {patientProfile && (
                       <button className="secondary-button" type="button" onClick={() => void downloadProgressPdf()} disabled={creatingReport}>
-                        <DownloadSimple size={18} /> {creatingReport ? (language === "ta" ? "தயாராகிறது…" : "Preparing…") : copy("downloadProgress")}
+                        <DownloadSimple size={18} aria-hidden="true" /> {creatingReport ? (language === "ta" ? "தயாராகிறது…" : "Preparing…") : copy("downloadProgress")}
                       </button>
                     )}
                   </div>
                 )}
+                <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+                  {trimmedHistoryQuery && !searchingHistory
+                    ? (visibleHistory.length === 1
+                      ? copy("sessionsFoundSingle")
+                      : `${visibleHistory.length} ${copy("sessionsFoundPlural")}`)
+                    : ""}
+                </div>
                 {reportError && <p className="intake-stop mb-4" role="alert">{copy("reportCreateError")}</p>}
                 {session.historySyncError && <p className="intake-stop mb-4" role="status">{copy("historySyncWarning")}</p>}
                 <div className="surface history-trend">
@@ -1013,13 +1194,29 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                 </div>
                 {visibleHistory.length ? (
                   <div className="surface overflow-hidden">
-                    <div className="history-row history-row-head text-xs font-extrabold uppercase tracking-wider text-[#91a3b2]"><span>{copy("date")}</span><span>{copy("trueReps")}</span><span>{copy("blockedReps")}</span><span>{copy("formScore")}</span></div>
-                    {visibleHistory.map((item) => (
-                      <div key={item.id} className="history-row">
-                        <div className="min-w-0"><div className="font-bold">{new Date(item.startedAt).toLocaleDateString(language === "ta" ? "ta-IN" : "en-IN")}</div><div className="mt-1 truncate text-xs text-[#bac4cc]">{modeName(item.mode, language)} · {exerciseName(item.exercise, language)}</div></div>
-                        <strong className="text-[#79ba94]">{item.trueReps}</strong><strong className="text-[#e5908d]">{item.blockedReps}</strong><strong>{item.formScore}%</strong>
-                      </div>
-                    ))}
+                    <table className="history-table">
+                      <thead>
+                        <tr className="history-row history-row-head text-xs font-extrabold uppercase tracking-wider text-[#91a3b2]">
+                          <th scope="col">{copy("date")}</th>
+                          <th scope="col">{copy("trueReps")}</th>
+                          <th scope="col">{copy("blockedReps")}</th>
+                          <th scope="col">{copy("formScore")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleHistory.map((item) => (
+                          <tr key={item.id} className="history-row">
+                            <td className="min-w-0">
+                              <div className="font-bold">{safeFormatDate(item.startedAt, language === "ta" ? "ta-IN" : "en-IN")}</div>
+                              <div className="mt-1 truncate text-xs text-[#bac4cc]">{modeName(item.mode, language)} · {exerciseName(item.exercise, language)}</div>
+                            </td>
+                            <td><strong className="text-[#79ba94]">{item.trueReps}</strong></td>
+                            <td><strong className="text-[#e5908d]">{item.blockedReps}</strong></td>
+                            <td><strong>{item.formScore}%</strong></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 ) : session.history.length > 0 ? (
                   <div className="surface p-6 text-sm text-[#bac4cc]" role="status">

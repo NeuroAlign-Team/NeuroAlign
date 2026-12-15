@@ -40,9 +40,8 @@
   ],
   "exclude": [
     "node_modules",
-    "ECC-main",
-    ".agents",
     "backend",
-    "dist"
+    ".next",
+    "out"
   ]
 }

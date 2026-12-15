@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentType, KeyboardEvent } from "react";
+import type { ComponentType } from "react";
 import {
   Barbell,
   ChartBar,
@@ -29,39 +29,24 @@ function NavigationTabs({
   tabs,
   activeTab,
   onTabChange,
-  ariaLabel,
   className = "",
 }: {
   tabs: NavigationTab[];
   activeTab: NavigationValue;
   onTabChange: (value: string) => void;
-  ariaLabel: string;
   className?: string;
 }) {
-  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const direction = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (!direction) return;
-    event.preventDefault();
-    const next = (index + direction + tabs.length) % tabs.length;
-    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role='tab']")[next]?.focus();
-    onTabChange(tabs[next].value);
-  }
-
   return (
-    <div className={`navigation-tabs ${className}`} role="tablist" aria-label={ariaLabel}>
-      {tabs.map(({ label, value, icon: Icon }, index) => {
+    <div className={`navigation-tabs ${className}`}>
+      {tabs.map(({ label, value, icon: Icon }) => {
         const selected = activeTab === value;
         return (
           <button
             key={value}
             type="button"
-            role="tab"
-            aria-selected={selected}
-            aria-label={label}
-            tabIndex={selected ? 0 : -1}
+            aria-current={selected ? "page" : undefined}
             className="navigation-tab"
             onClick={() => onTabChange(value)}
-            onKeyDown={(event) => handleKeyDown(event, index)}
           >
             <Icon size={19} aria-hidden="true" />
             <span className="navigation-tab-label">{label}</span>
@@ -80,7 +65,7 @@ export function LanguageSwitch({
   onChange: (language: Language) => void;
 }) {
   return (
-    <div className="language-switch" aria-label="Language">
+    <div className="language-switch" role="group" aria-label={t(language, "languageLabel")}>
       <button
         className="language-option"
         type="button"
@@ -117,7 +102,7 @@ export function Header({
   const { signOut } = useAccountActions();
   return (
     <header className="app-header">
-      <div className="brand" aria-label={t(language, "appName")}>
+      <div className="brand">
         <div className="brand-mark" aria-hidden="true">
           <img
             className="brand-logo"
@@ -130,12 +115,11 @@ export function Header({
         <div className="brand-name">{t(language, "appName")}</div>
       </div>
       {showNavigation && (
-        <nav className="desktop-nav-wrap" aria-label={`${t(language, "appName")} navigation`}>
+        <nav className="desktop-nav-wrap" aria-label={t(language, "navLabel")}>
           <NavigationTabs
             tabs={navigationItems(language)}
             activeTab={navigation}
             onTabChange={onNavigate}
-            ariaLabel={`${t(language, "appName")} navigation`}
             className="desktop-nav"
           />
         </nav>
@@ -167,12 +151,11 @@ export function MobileNavigation({
   onNavigate: (value: string) => void;
 }) {
   return (
-    <nav className="mobile-nav" aria-label={`${t(language, "appName")} navigation`}>
+    <nav className="mobile-nav" aria-label={t(language, "navLabel")}>
       <NavigationTabs
         tabs={navigationItems(language)}
         activeTab={active}
         onTabChange={onNavigate}
-        ariaLabel={`${t(language, "appName")} navigation`}
       />
     </nav>
   );
@@ -210,15 +193,16 @@ export function StepProgress({ current, language }: { current: number; language:
         <li
           key={label}
           className="setup-step-item"
+          aria-current={index === current ? "step" : undefined}
           data-state={index < current ? "complete" : index === current ? "current" : "upcoming"}
         >
-          <span
-            className="setup-step-indicator"
-            aria-current={index === current ? "step" : undefined}
-          >
-            {index < current ? <Check size={16} weight="bold" /> : index + 1}
+          <span className="setup-step-indicator" aria-hidden="true">
+            {index < current ? <Check size={16} weight="bold" aria-hidden="true" /> : index + 1}
           </span>
-          <span className="setup-step-label">{t(language, label)}</span>
+          <span className="setup-step-label">
+            {t(language, label)}
+            {index < current && <span className="sr-only"> ({t(language, "stepCompleted")})</span>}
+          </span>
         </li>,
         ...(index < labels.length - 1
           ? [

@@ -15,9 +15,7 @@ export default defineConfig({
     exclude: [
       "**/node_modules/**",
       "**/.next/**",
-      "**/dist/**",
-      "**/ECC-main/**",
-      "**/.agents/**",
+      "**/out/**",
       "**/backend/**",
     ],
   },

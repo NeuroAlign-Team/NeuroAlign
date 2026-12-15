@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import PatientProfileModel, SessionCheckinModel, SessionSummaryModel
@@ -79,7 +81,10 @@ class PatientService:
         cache_key = _profile_cache_key(user_id)
         cached = await self._cache.get_json(cache_key)
         if isinstance(cached, dict):
-            return PatientProfileResponse.model_validate(cached)
+            try:
+                return PatientProfileResponse.model_validate(cached)
+            except ValidationError:
+                await self._cache.delete_keys(cache_key)
 
         row = await self._db.get(PatientProfileModel, user_id)
         if row is None:
@@ -157,7 +162,10 @@ class PatientService:
         if limit == 100:
             cached = await self._cache.get_json(cache_key)
             if isinstance(cached, list):
-                return [SessionCheckinResponse.model_validate(item) for item in cached]
+                try:
+                    return [SessionCheckinResponse.model_validate(item) for item in cached]
+                except ValidationError:
+                    await self._cache.delete_keys(cache_key)
 
         stmt = (
             select(SessionCheckinModel)
@@ -180,7 +188,10 @@ class PatientService:
         payload: SessionCheckinPayload,
     ) -> SessionCheckinResponse:
         """Create or update a post-session check-in owned by the authenticated user."""
-        session_row = await self._db.get(SessionSummaryModel, payload.session_id)
+        try:
+            session_row = await self._db.get(SessionSummaryModel, payload.session_id)
+        except SQLAlchemyError as exc:
+            raise SessionNotFoundError("Session not found for current user.") from exc
         if session_row is None or session_row.user_id != user_id:
             raise SessionNotFoundError("Session not found for current user.")
 
