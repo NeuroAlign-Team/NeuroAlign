@@ -1,4 +1,5 @@
 import type { SessionSummary } from '../types';
+import { apiClient, BackendUnavailableError } from '../lib/apiClient';
 import { supabase } from '../lib/supabase';
 
 type SessionRow = {
@@ -21,6 +22,13 @@ function requireSupabase() {
 }
 
 export async function saveSession(session: SessionSummary): Promise<void> {
+  try {
+    await apiClient.saveSession(session);
+    return;
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error;
+  }
+
   const client = requireSupabase();
   const { data, error: userError } = await client.auth.getSession();
   if (userError) throw userError;
@@ -51,6 +59,12 @@ export async function listSessions(): Promise<SessionSummary[]> {
   if (userError) throw userError;
   const user = auth.session?.user;
   if (!user) return [];
+
+  try {
+    return await apiClient.fetchSessions();
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error;
+  }
 
   const { data, error } = await client
     .from('session_summaries')

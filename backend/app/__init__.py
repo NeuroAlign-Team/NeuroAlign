@@ -1,0 +1,1 @@
+"""NeuroAlign FastAPI backend package."""

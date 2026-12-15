@@ -1,3 +1,5 @@
+"use client";
+
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase, supabaseConfigured } from "@/lib/supabase";
@@ -54,7 +56,7 @@ function getAuthFailure(error: unknown, mode: AuthMode): AuthFailure {
 }
 
 export default function AuthGate({ children, language, onLanguageChange }: AuthGateProps) {
-  const [user, setUser] = useState<User | null>(() => supabase ? readCachedUserFromStorage() : null);
+  const [user, setUser] = useState<User | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -68,6 +70,11 @@ export default function AuthGate({ children, language, onLanguageChange }: AuthG
   useEffect(() => {
     if (!supabase) {
       return;
+    }
+
+    const cachedUser = readCachedUserFromStorage();
+    if (cachedUser) {
+      setUser(cachedUser);
     }
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {

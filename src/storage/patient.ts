@@ -1,3 +1,4 @@
+import { apiClient, BackendUnavailableError } from '../lib/apiClient';
 import { supabase } from '../lib/supabase';
 
 export type PatientCondition = 'stroke' | 'frozen' | 'fracture' | 'general';
@@ -40,6 +41,12 @@ async function requireUser() {
 }
 
 export async function loadPatientProfile(): Promise<PatientProfile | null> {
+  try {
+    return await apiClient.fetchProfile();
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error;
+  }
+
   const { client, userId } = await requireUser();
   const { data, error } = await client.from('patient_profiles').select('*').eq('user_id', userId).maybeSingle();
   if (error) throw error;
@@ -64,6 +71,13 @@ export async function loadPatientProfile(): Promise<PatientProfile | null> {
 }
 
 export async function savePatientProfile(profile: PatientProfile): Promise<void> {
+  try {
+    await apiClient.saveProfile(profile);
+    return;
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error;
+  }
+
   const { client, userId } = await requireUser();
   const { error } = await client.from('patient_profiles').upsert({
     user_id: userId,
@@ -84,6 +98,13 @@ export async function savePatientProfile(profile: PatientProfile): Promise<void>
 }
 
 export async function saveSessionCheckin(checkin: Omit<SessionCheckin, 'createdAt'>): Promise<void> {
+  try {
+    await apiClient.saveCheckin(checkin);
+    return;
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error;
+  }
+
   const { client, userId } = await requireUser();
   const { error } = await client.from('session_checkins').upsert({
     session_id: checkin.sessionId,
@@ -97,6 +118,12 @@ export async function saveSessionCheckin(checkin: Omit<SessionCheckin, 'createdA
 }
 
 export async function listSessionCheckins(): Promise<SessionCheckin[]> {
+  try {
+    return await apiClient.fetchCheckins();
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error;
+  }
+
   const { client, userId } = await requireUser();
   const { data, error } = await client.from('session_checkins')
     .select('session_id, side_code, seated, pain_after, difficulty, created_at')

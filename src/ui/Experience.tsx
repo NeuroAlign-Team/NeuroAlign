@@ -1,42 +1,40 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type ComponentType, type FocusEvent, type KeyboardEvent, type Ref } from "react";
+"use client";
+
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowUpRight,
-  CaretDown,
-  Barbell,
   Check,
   CheckCircle,
   ClockCounterClockwise,
   DownloadSimple,
-  Eye,
-  EyeSlash,
-  House,
+  MagnifyingGlass,
   Play,
   VideoCamera,
   WarningCircle,
-  ChartBar,
-  SignOut,
-  type IconProps,
 } from "@phosphor-icons/react";
 import { useAccountActions } from "@/ui/AuthGate";
+import { apiClient, BackendUnavailableError } from "@/lib/apiClient";
 import { supabase } from "@/lib/supabase";
-import { useSession, type Exercise, type Light, type Mode, type Side } from "@/ui/hooks/useSession";
-import type { MessageKey as CoreMessageKey } from "@/types";
+import { useSession, type Exercise, type Mode, type Side } from "@/ui/hooks/useSession";
+import type { MessageKey as CoreMessageKey, SessionSummary } from "@/types";
 import { loadPatientProfile, listSessionCheckins, savePatientProfile, saveSessionCheckin, type PatientCondition, type PatientProfile, type PatientReach, type SessionCheckin } from "@/storage/patient";
 import { saveSession } from "@/storage/history";
 import { t, type Language, type MessageKey as UiMessageKey } from "@/ui/i18n";
 import { unlockAudio } from "@/ui/audio";
+import { ThemeSelect } from "@/ui/components/ThemeSelect";
+import { Header, MobileNavigation, ScreenHeading, StepProgress, type NavigationValue } from "@/ui/components/NavigationChrome";
+import { ChecklistIllustration, ExerciseCard } from "@/ui/components/Illustrations";
+import { CameraView, LeanChart } from "@/ui/components/CameraView";
 
 type Screen = "intake" | "home" | "setup" | "placement" | "calibration" | "exercise" | "summary" | "history";
-type NavigationValue = "home" | "train" | "history" | "report";
-type NavigationTab = { label: string; value: NavigationValue; icon: ComponentType<IconProps> };
 
 const reachCeilings: Record<PatientReach, number> = { none: 0, waist: 45, chest: 75, shoulder: 100, above: 135 };
 const PROFILE_CACHE_PREFIX = "neuroalign.patient-profile.v1.";
 const CHECKINS_CACHE_PREFIX = "neuroalign.session-checkins.v1.";
 
 function readCachedProfile(userId: string): PatientProfile | null | undefined {
+  if (typeof window === "undefined") return undefined;
   try {
     const raw = localStorage.getItem(`${PROFILE_CACHE_PREFIX}${userId}`);
     if (raw === null) return undefined;
@@ -47,6 +45,7 @@ function readCachedProfile(userId: string): PatientProfile | null | undefined {
 }
 
 function writeCachedProfile(userId: string, profile: PatientProfile | null) {
+  if (typeof window === "undefined") return;
   try {
     localStorage.setItem(`${PROFILE_CACHE_PREFIX}${userId}`, JSON.stringify(profile));
   } catch {
@@ -55,6 +54,7 @@ function writeCachedProfile(userId: string, profile: PatientProfile | null) {
 }
 
 function readCachedCheckins(userId: string): SessionCheckin[] {
+  if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(`${CHECKINS_CACHE_PREFIX}${userId}`);
     const parsed = raw ? (JSON.parse(raw) as unknown) : [];
@@ -65,6 +65,7 @@ function readCachedCheckins(userId: string): SessionCheckin[] {
 }
 
 function writeCachedCheckins(userId: string, checkins: SessionCheckin[]) {
+  if (typeof window === "undefined") return;
   try {
     localStorage.setItem(`${CHECKINS_CACHE_PREFIX}${userId}`, JSON.stringify(checkins));
   } catch {
@@ -102,193 +103,6 @@ function patientStopReason(profile: PatientProfile | null, language: Language) {
   return "";
 }
 
-type SelectOption = { value: string; label: string };
-
-function ThemeSelect({ value, options, onChange, ariaLabel, ariaLabelledBy, placeholder, required = false }: {
-  value: string;
-  options: SelectOption[];
-  onChange: (value: string) => void;
-  ariaLabel: string;
-  ariaLabelledBy?: string;
-  placeholder?: string;
-  required?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [focusedIndex, setFocusedIndex] = useState(-1);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const baseId = useId().replaceAll(":", "");
-  const selectedIndex = options.findIndex((option) => option.value === value);
-  const selected = options[selectedIndex];
-
-  useEffect(() => {
-    if (!open) {
-      setFocusedIndex(-1);
-      return;
-    }
-    const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, [open]);
-
-  function focusOption(index: number) {
-    setOpen(true);
-    setFocusedIndex(index);
-    requestAnimationFrame(() => rootRef.current?.querySelectorAll<HTMLButtonElement>("[role='option']")[index]?.focus());
-  }
-
-  function handleBlur(event: FocusEvent<HTMLDivElement>) {
-    if (event.relatedTarget instanceof Node && rootRef.current?.contains(event.relatedTarget)) return;
-    setOpen(false);
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (options.length === 0) return;
-    const active = document.activeElement;
-    const items = rootRef.current?.querySelectorAll<HTMLButtonElement>("[role='option']");
-    const currentIndex = Array.from(items ?? []).indexOf(active as HTMLButtonElement);
-
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setOpen(false);
-      triggerRef.current?.focus();
-    } else if (event.key === "Tab") {
-      setOpen(false);
-    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const direction = event.key === "ArrowDown" ? 1 : -1;
-      if (!open) {
-        const initial = selectedIndex >= 0 ? selectedIndex : (direction > 0 ? 0 : options.length - 1);
-        focusOption(initial);
-        return;
-      }
-      const baseIndex = currentIndex >= 0 ? currentIndex : (selectedIndex >= 0 ? selectedIndex : (direction > 0 ? -1 : 0));
-      const next = (baseIndex + direction + options.length) % options.length;
-      focusOption(next);
-    } else if (event.key === "Home" || event.key === "End") {
-      event.preventDefault();
-      focusOption(event.key === "Home" ? 0 : options.length - 1);
-    } else if (event.key === "Enter" || event.key === " ") {
-      if (currentIndex >= 0) {
-        event.preventDefault();
-        onChange(options[currentIndex].value);
-        setOpen(false);
-        triggerRef.current?.focus();
-      } else if (open && focusedIndex >= 0) {
-        event.preventDefault();
-        onChange(options[focusedIndex].value);
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    }
-  }
-
-  const listboxId = `${baseId}-options`;
-
-  return (
-    <div className="theme-select" ref={rootRef} onKeyDown={handleKeyDown} onBlur={handleBlur}>
-      <button
-        ref={triggerRef}
-        className="intake-control theme-select-trigger"
-        type="button"
-        role="combobox"
-        aria-label={ariaLabelledBy ? undefined : ariaLabel}
-        aria-labelledby={ariaLabelledBy}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={listboxId}
-        aria-activedescendant={open && focusedIndex >= 0 ? `${baseId}-opt-${focusedIndex}` : undefined}
-        aria-required={required}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <span className={!selected ? "theme-select-placeholder" : ""}>{selected?.label ?? placeholder}</span>
-        <CaretDown className={open ? "theme-select-chevron is-open" : "theme-select-chevron"} size={16} aria-hidden="true" />
-      </button>
-      {open && (
-        <div className="theme-select-menu" id={listboxId} role="listbox" aria-label={ariaLabel}>
-          {options.map((option, index) => (
-            <button
-              key={option.value}
-              id={`${baseId}-opt-${index}`}
-              className="theme-select-option"
-              type="button"
-              role="option"
-              aria-selected={option.value === value}
-              onFocus={() => setFocusedIndex(index)}
-              onClick={() => {
-                onChange(option.value);
-                setOpen(false);
-                triggerRef.current?.focus();
-              }}
-            >
-              <span>{option.label}</span>
-              {option.value === value && <Check size={16} weight="bold" aria-hidden="true" />}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function navigationItems(language: Language): NavigationTab[] {
-  return [
-    { label: t(language, "navHome"), value: "home", icon: House },
-    { label: t(language, "navTrain"), value: "train", icon: Barbell },
-    { label: t(language, "navHistory"), value: "history", icon: ClockCounterClockwise },
-    { label: t(language, "navReport"), value: "report", icon: ChartBar },
-  ];
-}
-
-function NavigationTabs({
-  tabs,
-  activeTab,
-  onTabChange,
-  ariaLabel,
-  className = "",
-}: {
-  tabs: NavigationTab[];
-  activeTab: NavigationValue;
-  onTabChange: (value: string) => void;
-  ariaLabel: string;
-  className?: string;
-}) {
-  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const direction = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (!direction) return;
-    event.preventDefault();
-    const next = (index + direction + tabs.length) % tabs.length;
-    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role='tab']")[next]?.focus();
-    onTabChange(tabs[next].value);
-  }
-
-  return (
-    <div className={`navigation-tabs ${className}`} role="tablist" aria-label={ariaLabel}>
-      {tabs.map(({ label, value, icon: Icon }, index) => {
-        const selected = activeTab === value;
-        return (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            aria-label={label}
-            tabIndex={selected ? 0 : -1}
-            className="navigation-tab"
-            onClick={() => onTabChange(value)}
-            onKeyDown={(event) => handleKeyDown(event, index)}
-          >
-            <Icon size={19} aria-hidden="true" />
-            <span className="navigation-tab-label">{label}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 function modeName(mode: Mode, language: Language) {
   return t(language, mode === "stroke" ? "stroke" : mode === "frozen" ? "shoulder" : "gym");
 }
@@ -315,299 +129,6 @@ const modelLabelCopy: Record<string, UiMessageKey> = {
   shrug: "modelShrug",
   combined: "modelCombined",
 };
-
-function StepProgress({ current, language }: { current: number; language: Language }) {
-  const labels: UiMessageKey[] = ["setup", "placementStep", "calibrationStep"];
-  return (
-    <ol className="setup-step-track" aria-label={t(language, "setupProgress")}>
-      {labels.flatMap((label, index) => [
-        <li key={label} className="setup-step-item" data-state={index < current ? "complete" : index === current ? "current" : "upcoming"}>
-          <span className="setup-step-indicator" aria-current={index === current ? "step" : undefined}>
-            {index < current ? <Check size={16} weight="bold" /> : index + 1}
-          </span>
-          <span className="setup-step-label">{t(language, label)}</span>
-        </li>,
-        ...(index < labels.length - 1 ? [
-          <li key={`${label}-connector`} className="setup-step-connector" aria-hidden="true">
-            <span style={{ width: index <= current ? "100%" : "0%" }} />
-          </li>,
-        ] : []),
-      ])}
-    </ol>
-  );
-}
-
-function LanguageSwitch({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
-  return (
-    <div className="language-switch" aria-label="Language">
-      <button className="language-option" type="button" aria-pressed={language === "en"} onClick={() => onChange("en")}>
-        EN
-      </button>
-      <button className="language-option" type="button" aria-pressed={language === "ta"} onClick={() => onChange("ta")}>
-        தமிழ்
-      </button>
-    </div>
-  );
-}
-
-function Header({
-  language,
-  onLanguageChange,
-  navigation,
-  onNavigate,
-  showNavigation = true,
-}: {
-  language: Language;
-  onLanguageChange: (language: Language) => void;
-  navigation: NavigationValue;
-  onNavigate: (value: string) => void;
-  showNavigation?: boolean;
-}) {
-  const { signOut } = useAccountActions();
-  return (
-    <header className="app-header">
-      <div className="brand" aria-label={t(language, "appName")}>
-        <div className="brand-mark" aria-hidden="true"><img className="brand-logo" src="/neuroalign-mark-ivory.png" alt="" width="854" height="757" /></div>
-        <div className="brand-name">{t(language, "appName")}</div>
-      </div>
-      {showNavigation && (
-        <nav className="desktop-nav-wrap" aria-label={`${t(language, "appName")} navigation`}>
-          <NavigationTabs
-            tabs={navigationItems(language)}
-            activeTab={navigation}
-            onTabChange={onNavigate}
-            ariaLabel={`${t(language, "appName")} navigation`}
-            className="desktop-nav"
-          />
-        </nav>
-      )}
-      <div className="header-actions">
-        <LanguageSwitch language={language} onChange={onLanguageChange} />
-        <button className="account-button" type="button" onClick={signOut} aria-label={t(language, "signOut")} title={t(language, "signOut")}>
-          <SignOut size={18} aria-hidden="true" />
-          <span>{t(language, "signOut")}</span>
-        </button>
-      </div>
-    </header>
-  );
-}
-
-function MobileNavigation({ active, language, onNavigate }: { active: NavigationValue; language: Language; onNavigate: (value: string) => void }) {
-  return (
-    <nav className="mobile-nav" aria-label={`${t(language, "appName")} navigation`}>
-      <NavigationTabs tabs={navigationItems(language)} activeTab={active} onTabChange={onNavigate} ariaLabel={`${t(language, "appName")} navigation`} />
-    </nav>
-  );
-}
-
-function ScreenHeading({
-  eyebrow,
-  title,
-  description,
-  id,
-  className,
-}: {
-  eyebrow?: string;
-  title: string;
-  description?: string;
-  id?: string;
-  className?: string;
-}) {
-  return (
-    <div className={`mb-7 ${className ?? ""}`}>
-      {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-      <h1 className="screen-heading" id={id}>{title}</h1>
-      {description && <p className="screen-description">{description}</p>}
-    </div>
-  );
-}
-
-const ExerciseIllustration = memo(function ExerciseIllustration({ movement }: { movement: Exercise }) {
-  return (
-    <svg className={`exercise-illustration exercise-illustration-${movement}`} viewBox="0 0 280 185" aria-hidden="true">
-      {movement === "front_raise" ? (
-        <>
-          <path className="exercise-drawing-muted" d="M82 70l7 54-3 42M82 70l4 2 7 52m-3 40 3-36m-5-4h50q3 0 3 3v2q0 2-3 2H90m44 0v35m-7-35v33" />
-          <path className="exercise-drawing-body" d="M99 54c-4-5-5-15-2-22 3-8 11-11 18-10 6 1 9 6 9 11l2 4-2 2v5c0 3-3 4-6 4l-2 7m-17-1c-6 3-8 9-7 20l2 37q14 3 28 0l-1-37m-5-19c4 2 6 5 7 8m-17-3q12-1 25 2v12q-12 1-22-1" />
-          <path className="exercise-drawing-muted" d="M155 118c4 2 5 6 5 12v29l8 1c3 1 4 3 4 5h-6" />
-          <path className="exercise-drawing-body" d="M94 111c-2 8 1 13 9 13h38l3 9v26m-22-48 30 2c4 1 4 5 3 10l-1 36m-10 0v7h22c0-4-5-7-12-7" />
-          <path className="exercise-angle-guide" d="M130 26v35h65" />
-          <path className="exercise-angle-arc" d="M135 36a26 26 0 0 1 20 20" />
-          <path className="exercise-arrow-head" d="M139 39l-4-3 4-3M152 52l3 4 3-4" />
-          <text className="exercise-angle-label" x="154" y="38">90°</text>
-          <path className="exercise-drawing-active" d="M131 63l47 1 7-2c2-1 3 1 2 2l9 1c2 0 2 3 0 3l-1 2c0 1-2 1-5 1h-12l-47 1" />
-        </>
-      ) : (
-        <>
-          <path className="exercise-drawing-muted" d="M90 124V68q0-6 6-6h36q6 0 6 6v56m-53 0h58v6H85Zm4 6v36m50-36v36m-44-36v31m38-31v31" />
-          <path className="exercise-drawing-body" d="M114 21c-8 0-12 6-12 14 0 9 5 14 12 14s12-5 12-14c0-8-4-14-12-14Zm-12 12c-2 0-2 6 0 6m24-6c2 0 2 6 0 6m-17 9v7m10-7v7m-11 0q6 6 12 0m-12 0-16 4-7 16 9 4 3-7m23-17 16 4 10 1v12h-15m-34 0 1 40q16 3 32 0l1-40" />
-          <path className="exercise-drawing-body" d="m87 76-5 21c-1 4 1 7 5 10l14 10c3 2 6 1 5-2l-10-10-6-9 4-17" />
-          <path className="exercise-drawing-body" d="M98 112c-4 4-4 10-2 16l1 31m15-33v33m18-47c4 4 4 10 2 16l-1 31m-15-33v33m-2-45v12m-17 33c-3 2-4 5-3 7h17v-4l-2-3Zm34 0c3 2 4 5 3 7h-17v-4l2-3Z" />
-          <path className="exercise-drawing-active" d="M146 61l39 1 5-2c2-1 3 1 2 2l8 1c2 0 2 3 0 3l-1 2c-1 1-3 1-6 1h-9l-38 1" />
-          <path className="exercise-motion-arrow" d="M148 107a44 44 0 0 0 28-28" />
-          <path className="exercise-arrow-head" d="M171 81l5-2 2 5" />
-          <path className="exercise-motion-arrow" d="M151 117a55 55 0 0 0 35-35" />
-          <path className="exercise-arrow-head" d="M181 84l5-2 2 5" />
-        </>
-      )}
-    </svg>
-  );
-});
-
-function ExerciseCard({
-  pressed,
-  movement,
-  title,
-  detail,
-  disabled = false,
-  onClick,
-}: {
-  pressed: boolean;
-  movement: Exercise;
-  title: string;
-  detail: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button className="exercise-choice-card" type="button" aria-pressed={pressed} disabled={disabled} onClick={onClick}>
-      {pressed && <Check className="exercise-selected-mark" size={20} weight="bold" aria-hidden="true" />}
-      <span className="exercise-artwork">
-        <ExerciseIllustration movement={movement} />
-      </span>
-      <span className="exercise-choice-footer">
-        <span className="exercise-choice-copy">
-          <span className="exercise-choice-title">{title}</span>
-          <span className="exercise-choice-detail">{detail}</span>
-        </span>
-        {!pressed && <ArrowUpRight className="exercise-choice-arrow" size={18} weight="bold" aria-hidden="true" />}
-      </span>
-    </button>
-  );
-}
-
-const ChecklistIllustration = memo(function ChecklistIllustration({ kind }: { kind: "distance" | "fullView" | "lighting" }) {
-  return (
-    <svg className={`placement-art placement-art-${kind}`} viewBox="0 0 64 56" aria-hidden="true">
-      {kind === "distance" && (
-        <>
-          <path className="placement-art-muted" d="M20 39v6m-6 0 10 2 7-3-7-2Z" />
-          <path className="placement-art-body" d="M14 14q0-3 3-2l9 3q2 1 2 4v21q0 2-3 1l-9-3q-2-1-2-4Z" />
-          <path className="placement-art-muted" d="M16.5 16.5l9 3V37l-9-3Z" />
-          <circle className="placement-art-accent-dot" cx="21" cy="16" r="1" />
-          <path className="placement-art-guide" d="M28 21l30-7M28 33l30 11" />
-          <path className="placement-art-muted" d="M56 16q3 13 0 26" />
-          <text className="placement-art-label" x="31" y="30">1.5–2 m</text>
-        </>
-      )}
-      {kind === "fullView" && (
-        <>
-          <path className="placement-art-accent" d="M12 17v-7q0-2 2-2h7m22 0h7q2 0 2 2v7M12 39v7q0 2 2 2h7m22 0h7q2 0 2-2v-7" />
-          <path className="placement-art-fill" d="M32 14c-3 0-5 2.5-5 6s2 6 5 6 5-2.5 5-6-2-6-5-6Zm-2.5 11.5V28L22 30.5c-2 .7-3 2.5-3 5V43h26v-7.5c0-2.5-1-4.3-3-5L34.5 28v-2.5" />
-          <path className="placement-art-body" d="M32 14c-3 0-5 2.5-5 6s2 6 5 6 5-2.5 5-6-2-6-5-6Zm-2.5 11.5V28L22 30.5c-2 .7-3 2.5-3 5V43m15.5-17.5V28l7.5 2.5c2 .7 3 2.5 3 5V43m-16-15q3 3 6 0M24 35v8.5h16V35" />
-        </>
-      )}
-      {kind === "lighting" && (
-        <>
-          <defs>
-            <linearGradient id="placement-lamp-beam" x1="33" y1="24" x2="55" y2="42" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#8ce0ff" stopOpacity=".4" />
-              <stop offset="55%" stopColor="#FFFEF2" stopOpacity=".16" />
-              <stop offset="100%" stopColor="#8ce0ff" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path fill="url(#placement-lamp-beam)" d="M29 28l11-6 18 16-18 10Z" />
-          <path className="placement-art-guide" d="M35 28l11 12m-8-14 13 9" />
-          <path className="placement-art-body" d="M14 48h16q2 0 1-2H15q-1 0-1 2Zm6-2-4-16 10-13m-1-1 4-3m-2 2c3-4 8-3 10 0l3 7-11 6-3-8Z" />
-          <path className="placement-art-accent" d="M29 28l11-6" />
-          <circle className="placement-art-accent-dot" cx="16" cy="30" r="1.6" />
-          <circle className="placement-art-accent-dot" cx="26" cy="17" r="1.6" />
-        </>
-      )}
-    </svg>
-  );
-});
-
-function CameraView({
-  videoRef,
-  light,
-  cameraReady,
-  poseCanvasRef,
-  poseOverlayEnabled,
-  onTogglePoseOverlay,
-  language,
-  onSwitchCamera,
-  cameraFacingMode,
-  showHud = true,
-  placeholder = "viewfinder",
-}: {
-  videoRef: Ref<HTMLVideoElement>;
-  light: Light;
-  cameraReady: boolean;
-  poseCanvasRef: Ref<HTMLCanvasElement>;
-  poseOverlayEnabled: boolean;
-  onTogglePoseOverlay: () => void;
-  language: Language;
-  onSwitchCamera?: () => void;
-  cameraFacingMode: "user" | "environment";
-  showHud?: boolean;
-  placeholder?: "viewfinder" | "camera";
-}) {
-  return (
-    <div className="camera-panel" data-light={light} data-ready={cameraReady}>
-      {cameraReady ? (
-        <>
-          <video ref={videoRef} className="camera-video" data-facing={cameraFacingMode} autoPlay playsInline muted aria-label="Camera preview" />
-          <canvas ref={poseCanvasRef} className="pose-overlay" data-facing={cameraFacingMode} data-visible={poseOverlayEnabled} aria-hidden="true" />
-          {onSwitchCamera && <button type="button" className="camera-switch" onClick={onSwitchCamera} aria-label={t(language, "switchCamera")} title={t(language, "switchCamera")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.6 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.4-3" /></svg></button>}
-          <button
-            type="button"
-            className="camera-pose-toggle"
-            aria-pressed={poseOverlayEnabled}
-            aria-label={t(language, poseOverlayEnabled ? "hidePoseGuide" : "showPoseGuide")}
-            onClick={onTogglePoseOverlay}
-          >
-            {poseOverlayEnabled ? <EyeSlash size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
-            <span>{t(language, poseOverlayEnabled ? "hidePoseGuide" : "showPoseGuide")}</span>
-          </button>
-        </>
-      ) : placeholder === "camera" ? (
-        <div className="camera-placeholder camera-placeholder-minimal" aria-hidden="true">
-          <div className="camera-idle-frame">
-            <VideoCamera className="camera-idle-icon" size={44} weight="regular" />
-          </div>
-        </div>
-      ) : (
-        <div className="camera-placeholder" aria-hidden="true">
-          <div className="camera-viewfinder">
-            <span className="viewfinder-corner" /><span className="viewfinder-corner" /><span className="viewfinder-corner" /><span className="viewfinder-corner" />
-            <span className="viewfinder-focus"><i /><i /><i /><i /><b /></span>
-          </div>
-        </div>
-      )}
-      {showHud && <div className="camera-hud">
-        <span className="pill"><span className="status-dot" /> {t(language, cameraReady ? "cameraOn" : "cameraOff")}</span>
-        <span className="pill">{t(language, cameraReady ? (light === "red" ? "formCheck" : light === "yellow" ? "adjust" : "readyStatus") : "cameraOff")}</span>
-      </div>}
-    </div>
-  );
-}
-
-function LeanChart({ values, label }: { values: number[]; label: string }) {
-  const points = useMemo(() => {
-    if (!values.length) return "0,96 600,96";
-    return values.map((value, index) => `${(index / Math.max(1, values.length - 1)) * 600},${150 - Math.min(value, 12) * 9}`).join(" ");
-  }, [values]);
-  return (
-    <div className="surface chart-wrap">
-      <div className="mb-2 flex items-center justify-between"><strong>{label}</strong><span className="pill">°</span></div>
-      <svg viewBox="0 0 600 170" role="img" aria-label={label} className="h-36 w-full overflow-visible">
-        {[42, 78, 114, 150].map((y) => <line key={y} x1="0" x2="600" y1={y} y2={y} stroke="rgba(255,255,255,.07)" strokeDasharray="4 7" />)}
-        <polyline points={points} fill="none" stroke="#FFFEF2" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </div>
-  );
-}
 
 export default function NeuroAlignExperience({ language, setLanguage }: { language: Language; setLanguage: (language: Language) => void }) {
   const { userId } = useAccountActions();
@@ -642,6 +163,9 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
   const [exercise, setExercise] = useState<Exercise>("front_raise");
   const [side, setSide] = useState<Side | "">(() => initialProfile?.side ?? "");
   const [creatingReport, setCreatingReport] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [searchedHistory, setSearchedHistory] = useState<SessionSummary[] | null>(null);
+  const [searchingHistory, setSearchingHistory] = useState(false);
 
   const accountLoadPromiseRef = useRef<Promise<PatientProfile | null> | null>(null);
   const checkinBoxRef = useRef<HTMLDivElement>(null);
@@ -936,13 +460,26 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
     setCreatingReport(true);
     setReportError(false);
     try {
-      const { buildReport } = await import("@/report/pdf");
-      const blob = await buildReport(session.summary, {
+      const payload = {
+        summary: session.summary,
         modeName: modeName(session.summary.mode, "en"),
         exerciseName: exerciseName(session.summary.exercise, "en"),
         side: side || patientProfile?.side || "right",
         leanHistory: session.leanHistory,
-      });
+      };
+      let blob: Blob;
+      try {
+        blob = await apiClient.generateSessionReportPdf(payload);
+      } catch (apiError) {
+        if (!(apiError instanceof BackendUnavailableError)) throw apiError;
+        const { buildReport } = await import("@/report/pdf");
+        blob = await buildReport(session.summary, {
+          modeName: payload.modeName,
+          exerciseName: payload.exerciseName,
+          side: payload.side,
+          leanHistory: payload.leanHistory,
+        });
+      }
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -964,12 +501,23 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
     setCreatingReport(true);
     setReportError(false);
     try {
-      const { buildProgressReport } = await import("@/report/pdf");
       const entries = comparableSessions.map(({ session: item, checkin }) => ({ session: item, checkin }));
       const trend = trendKey === "trendImproving" ? "improving"
         : trendKey === "trendHarder" ? "declining"
           : trendKey === "trendSteady" ? "steady" : "insufficient";
-      const blob = await buildProgressReport({ profile: patientProfile, entries, plan: session.patientPlan, trend });
+      let blob: Blob;
+      try {
+        blob = await apiClient.generateProgressReportPdf({
+          profile: patientProfile,
+          entries,
+          plan: session.patientPlan,
+          trend,
+        });
+      } catch (apiError) {
+        if (!(apiError instanceof BackendUnavailableError)) throw apiError;
+        const { buildProgressReport } = await import("@/report/pdf");
+        blob = await buildProgressReport({ profile: patientProfile, entries, plan: session.patientPlan, trend });
+      }
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -985,6 +533,53 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
       setCreatingReport(false);
     }
   }
+
+  useEffect(() => {
+    if (screen !== "history") return;
+    const trimmed = historyQuery.trim();
+    if (!trimmed) {
+      setSearchedHistory(null);
+      setSearchingHistory(false);
+      return;
+    }
+    let cancelled = false;
+    setSearchingHistory(true);
+    const timer = window.setTimeout(() => {
+      void apiClient
+        .searchSessions({ q: trimmed })
+        .then((result) => {
+          if (!cancelled) setSearchedHistory(result.items);
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          if (error instanceof BackendUnavailableError) {
+            const needle = trimmed.toLowerCase();
+            setSearchedHistory(
+              session.history.filter(
+                (item) =>
+                  modeName(item.mode, language).toLowerCase().includes(needle)
+                  || exerciseName(item.exercise, language).toLowerCase().includes(needle)
+                  || item.mode.toLowerCase().includes(needle)
+                  || item.exercise.toLowerCase().includes(needle)
+                  || item.reps.some((rep) => rep.reasons.some((reason) => reason.toLowerCase().includes(needle))),
+              ),
+            );
+            return;
+          }
+          setSearchedHistory(session.history);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchingHistory(false);
+        });
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [historyQuery, language, screen, session.history]);
+
+  const trimmedHistoryQuery = historyQuery.trim();
+  const visibleHistory = trimmedHistoryQuery ? (searchedHistory ?? session.history) : session.history;
 
   return (
     <div className="app-shell">
@@ -1382,21 +977,55 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
             {screen === "history" && (
               <section className="flex flex-1 flex-col" aria-labelledby="history-title">
                 <ScreenHeading id="history-title" eyebrow={copy("navHistory")} title={copy("historyTitle")} description={copy("historyLead")} />
-                {patientProfile && <div className="history-toolbar print:hidden"><button className="secondary-button" type="button" onClick={() => void downloadProgressPdf()} disabled={creatingReport}><DownloadSimple size={18} /> {creatingReport ? (language === "ta" ? "தயாராகிறது…" : "Preparing…") : copy("downloadProgress")}</button></div>}
+                {(session.history.length > 0 || patientProfile) && (
+                  <div className="history-toolbar print:hidden">
+                    {session.history.length > 0 && (
+                      <>
+                        <label className="history-search-field">
+                          <MagnifyingGlass size={17} className="history-search-icon" aria-hidden="true" />
+                          <input
+                            type="search"
+                            className="history-search-input"
+                            value={historyQuery}
+                            onChange={(event) => setHistoryQuery(event.target.value)}
+                            placeholder={language === "ta" ? "பயிற்சி அல்லது குறிப்புகளைத் தேடு…" : "Search sessions by exercise, mode, or note…"}
+                            aria-label={language === "ta" ? "பயிற்சி வரலாற்றைத் தேடு" : "Search session history"}
+                          />
+                        </label>
+                        {trimmedHistoryQuery && (
+                          <button type="button" className="quiet-button" onClick={() => setHistoryQuery("")}>
+                            {language === "ta" ? "அழி" : "Clear"}
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {patientProfile && (
+                      <button className="secondary-button" type="button" onClick={() => void downloadProgressPdf()} disabled={creatingReport}>
+                        <DownloadSimple size={18} /> {creatingReport ? (language === "ta" ? "தயாராகிறது…" : "Preparing…") : copy("downloadProgress")}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {reportError && <p className="intake-stop mb-4" role="alert">{copy("reportCreateError")}</p>}
                 {session.historySyncError && <p className="intake-stop mb-4" role="status">{copy("historySyncWarning")}</p>}
                 <div className="surface history-trend">
                   <div><span className="eyebrow">{copy("trendTitle")} · {exerciseName(trendExercise, language)}</span><strong>{copy(trendKey)}</strong><p>{copy("trendNote")}</p></div>
                 </div>
-                {session.history.length ? (
+                {visibleHistory.length ? (
                   <div className="surface overflow-hidden">
                     <div className="history-row history-row-head text-xs font-extrabold uppercase tracking-wider text-[#91a3b2]"><span>{copy("date")}</span><span>{copy("trueReps")}</span><span>{copy("blockedReps")}</span><span>{copy("formScore")}</span></div>
-                    {session.history.map((item) => (
+                    {visibleHistory.map((item) => (
                       <div key={item.id} className="history-row">
                         <div className="min-w-0"><div className="font-bold">{new Date(item.startedAt).toLocaleDateString(language === "ta" ? "ta-IN" : "en-IN")}</div><div className="mt-1 truncate text-xs text-[#bac4cc]">{modeName(item.mode, language)} · {exerciseName(item.exercise, language)}</div></div>
                         <strong className="text-[#79ba94]">{item.trueReps}</strong><strong className="text-[#e5908d]">{item.blockedReps}</strong><strong>{item.formScore}%</strong>
                       </div>
                     ))}
+                  </div>
+                ) : session.history.length > 0 ? (
+                  <div className="surface p-6 text-sm text-[#bac4cc]" role="status">
+                    {searchingHistory
+                      ? (language === "ta" ? "தேடுகிறது…" : "Searching sessions…")
+                      : (language === "ta" ? "பொருந்தும் பயிற்சிகள் இல்லை." : "No sessions matched your search.")}
                   </div>
                 ) : (
                   <div className="surface history-empty">

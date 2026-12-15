@@ -654,8 +654,15 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .session-checkin-actions { justify-content:flex-end; }
 .checkin-saved { margin:0 0 18px; color:#9ad8b3; font-size:13px; }
 .history-trend { margin-bottom:16px; padding:18px 20px; border-color:rgba(91,199,244,.22); background:linear-gradient(110deg,rgba(91,199,244,.08),rgba(18,41,64,.55)); }
-.history-toolbar { display:flex; justify-content:flex-end; margin:18px 0 20px; }
-.history-toolbar .secondary-button { max-width:100%; white-space:normal; text-align:center; line-height:1.25; }
+.history-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin:18px 0 20px; }
+.history-search-field { display:flex; align-items:center; gap:10px; flex:1 1 260px; min-width:0; min-height:48px; padding:0 14px; border:1px solid rgba(146,192,221,.24); border-radius:12px; background:#0a1928; transition:border-color .16s ease,box-shadow .16s ease; }
+.history-search-field:focus-within { border-color:#5bc7f4; box-shadow:0 0 0 3px rgba(91,199,244,.18); }
+.history-search-icon { flex:0 0 auto; color:#91a3b2; pointer-events:none; }
+.history-search-input { width:100%; min-width:0; padding:10px 0; border:0; outline:none; background:transparent; color:var(--ink); font:inherit; }
+.history-search-input:focus,.history-search-input:focus-visible { outline:none; box-shadow:none; }
+.history-search-input::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; }
+.history-search-input::placeholder { color:var(--quiet); }
+.history-toolbar .secondary-button { margin-left:auto; max-width:100%; white-space:normal; text-align:center; line-height:1.25; }
 .history-trend > div { display:grid; gap:5px; }
 .history-trend .eyebrow { color:#91a3b2; font-size:10px; }
 .history-trend strong { font-size:17px; }
@@ -684,8 +691,9 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .patient-dose-progress { align-items:flex-start; flex-direction:column; }
   .session-checkin-actions { display:grid; grid-template-columns:1fr 1fr; }
   .history-trend { padding:16px; }
-  .history-toolbar { margin:16px 0; }
-  .history-toolbar .secondary-button { width:100%; padding-inline:16px; }
+  .history-toolbar { margin:16px 0; align-items:stretch; }
+  .history-search-field { flex:1 1 100%; }
+  .history-toolbar .secondary-button { margin-left:0; width:100%; padding-inline:16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

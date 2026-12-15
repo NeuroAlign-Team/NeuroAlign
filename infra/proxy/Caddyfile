@@ -1,0 +1,31 @@
+:80 {
+  encode zstd gzip
+
+  header {
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    X-Frame-Options "DENY"
+    -Server
+  }
+
+  @immutableStatic {
+    path /wasm/* /models/* /_next/static/*
+  }
+  handle @immutableStatic {
+    header Cache-Control "public, max-age=31536000, immutable"
+    reverse_proxy frontend:3000
+  }
+
+  @backendPaths {
+    path /api/v1/* /ws/*
+  }
+  handle @backendPaths {
+    reverse_proxy backend:8000 {
+      flush_interval -1
+    }
+  }
+
+  handle {
+    reverse_proxy frontend:3000
+  }
+}

@@ -1,3 +1,5 @@
+"use client";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Calibration, Exercise, Light, MessageKey, Mode, PoseFrame, RepEvent, SessionSummary, Side } from "../../types";
 import { Calibrator } from "../../core/calibration";
@@ -9,6 +11,7 @@ import { playCue, type CueKey } from "../audio";
 import type { Language } from "../i18n";
 import { listSessions, saveSession } from "../../storage/history";
 import type { PatientProfile, SessionCheckin } from "../../storage/patient";
+import { apiClient } from "../../lib/apiClient";
 import { supabase } from "../../lib/supabase";
 import { makePatientPlan } from "../patientPlan";
 
@@ -91,7 +94,7 @@ function drawPoseOverlay(canvas: HTMLCanvasElement | null, video: HTMLVideoEleme
 }
 
 function readHistory(key: string | null): SessionSummary[] {
-  if (!key) return [];
+  if (typeof window === "undefined" || !key) return [];
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
     return Array.isArray(value) ? (value as SessionSummary[]) : [];
@@ -526,10 +529,20 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
       const numberedRep: RepEvent = { ...rep, index: ++completedRepNumberRef.current };
       repsRef.current = [...repsRef.current, numberedRep];
       setReps(repsRef.current);
-      void loadClassifier().then(({ predictRep }) => {
-        if (sessionGenerationRef.current !== runGeneration) return;
-        applyModelLabel(numberedRep, predictRep(numberedRep).label, runGeneration);
-      }).catch(() => setModelStatus("unavailable"));
+      void apiClient
+        .predictRep(numberedRep)
+        .then((prediction) => {
+          if (sessionGenerationRef.current !== runGeneration) return;
+          applyModelLabel(numberedRep, prediction.label, runGeneration);
+        })
+        .catch(() =>
+          loadClassifier()
+            .then(({ predictRep }) => {
+              if (sessionGenerationRef.current !== runGeneration) return;
+              applyModelLabel(numberedRep, predictRep(numberedRep).label, runGeneration);
+            })
+            .catch(() => setModelStatus("unavailable")),
+        );
 
       if (!numberedRep.valid) {
         setBlockedReps((count) => count + 1);

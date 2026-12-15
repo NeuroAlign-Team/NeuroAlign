@@ -1,25 +1,65 @@
 # NeuroAlign
 
-NeuroAlign is a camera-based training aid for seated and standing arm-raise practice (`Front arm raise` and `Side lateral raise`). It runs MediaPipe Pose Landmarker in the browser, counts accepted and blocked repetitions with posture rules, scores movement quality with an exported Random Forest classifier (`src/ml/model.json`), speaks English and Tamil guidance via the browser Web Speech API, saves numeric session history and post-session check-ins to Supabase, and exports PDF reports. Camera video stays on your device and is never uploaded. NeuroAlign is not a medical device and does not diagnose, prescribe, or replace clinician guidance.
+Guided arm-rehabilitation companion for home exercise after stroke or frozen shoulder, combining real-time on-device pose estimation with a FastAPI + Redis + Supabase PostgreSQL (`pgvector` & full-text search) backend.
 
-## Local setup
+## Architecture
 
-```sh
-npm ci
+- **Frontend (`src/`)**: Next.js 16 (App Router + Turbopack), React 19, TypeScript, Tailwind CSS v4, client-side `@mediapipe/tasks-vision` pose tracking (`/wasm`, `/models/pose_landmarker_lite.task`), and Web Audio/Speech feedback. Video never leaves the user's device.
+- **Core API (`backend/app/`)**: Python 3.13 + FastAPI, Pydantic v2, SQLAlchemy 2.0 async, PyJWT Supabase Auth verification, sliding-window rate limiting, WebSocket telemetry + SSE job stream broker, Random Forest rep classifier (`src/ml/model.json`), adaptive plan progression engine, and server-side PDF report generation (`fpdf2`).
+- **Async Worker (`backend/app/worker.py`)**: Redis Streams (`neuroalign:jobs:reports`) background job processor for PDF report generation with in-process fallback during single-process local development.
+- **Database & Search (`supabase/migrations/`)**: Supabase PostgreSQL storing `patient_profiles`, `session_summaries` (`jsonb` reps + `tsvector`/GIN full-text search + `pgvector` HNSW cosine similarity embeddings), `session_checkins`, `report_jobs`, and `app_health`.
+- **Edge & Containers (`infra/proxy/`, `Dockerfile`, `backend/Dockerfile`, `docker-compose.yml`)**: Caddy / Nginx reverse proxy with immutable CDN headers for `/wasm/*`, `/models/*`, and `/_next/static/*`.
+
+## Local Development
+
+### 1. Environment Configuration
+
+Copy the environment templates and fill in your Supabase project credentials:
+
+- Frontend: `.env.example` -> `.env.local`
+- Backend: `backend/.env.example` -> `backend/.env`
+
+### 2. Run Backend API & Worker
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from the Supabase project. Use only the public anon/publishable key in the browser; never put a service-role key in a `VITE_` variable. Then run:
+Optional dedicated worker process (when Redis is running):
 
-```sh
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m app.worker
+```
+
+### 3. Run Next.js Frontend
+
+```powershell
+npm install
 npm run dev
 ```
 
-The camera requires `localhost` or HTTPS. Follow [Supabase setup](SUPABASE_SETUP.md) for database and authentication configuration, and [Vercel deployment](VERCEL_DEPLOYMENT.md) to publish the Vite app.
+Open `http://localhost:3000`. Requests to `/api/v1/*` proxy to `BACKEND_INTERNAL_URL` (default `http://127.0.0.1:8000`). If the FastAPI service is offline, client storage (`src/storage/`), rep scoring (`src/ml/classifier.ts`), and PDF generation (`src/report/pdf.ts`) fall back cleanly in-browser.
 
-## Build
+### 4. Containerized Stack (Docker Desktop)
 
-```sh
-npm run build
+```powershell
+docker compose --env-file .env.local up --build
 ```
 
-The movement-quality label appears after a completed repetition of the selected exercise. Rep counting and form guidance come from the separate movement rules. See [the build playbook](docs/PLAYBOOK.md) for the team data contracts and implementation details.
+Services: Caddy proxy (`:80`), Next.js (`:3000`), FastAPI (`:8000`), Redis (`7.4-alpine`), and Python Worker.
+
+## Verification
+
+- **Frontend tests, typecheck, and production build**:
+  - `npm test`
+  - `npm run typecheck`
+  - `npm run build`
+- **Backend lint and test suite**:
+  - `cd backend` -> `ruff check app tests` & `pytest --cov=app --cov-report=term-missing`
+
+## Guides
+
+- [Supabase Setup](file:///d:/NeuroAlign/SUPABASE_SETUP.md)
+- [Vercel Deployment](file:///d:/NeuroAlign/VERCEL_DEPLOYMENT.md)
