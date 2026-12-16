@@ -7,7 +7,9 @@ export type CueKey =
   | "wrong_side_movement"
   | "wrong_front_movement"
   | "wrong_hand_left"
-  | "wrong_hand_right";
+  | "wrong_hand_right"
+  | "both_hands_left"
+  | "both_hands_right";
 
 const cueText: Record<CueKey, UiMessageKey> = {
   good_form: "goodForm",
@@ -23,6 +25,8 @@ const cueText: Record<CueKey, UiMessageKey> = {
   wrong_front_movement: "wrongFrontMovement",
   wrong_hand_left: "wrongHandLeft",
   wrong_hand_right: "wrongHandRight",
+  both_hands_left: "bothHandsLeft",
+  both_hands_right: "bothHandsRight",
 };
 
 const lastCueAt = new Map<CueKey, number>();

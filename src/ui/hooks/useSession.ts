@@ -14,6 +14,17 @@ import type { PatientProfile, SessionCheckin } from "../../storage/patient";
 import { apiClient } from "../../lib/apiClient";
 import { supabase } from "../../lib/supabase";
 import { makePatientPlan } from "../patientPlan";
+import {
+  detectArmSelectionIssue,
+  detectRaiseDirectionMismatch,
+  isSelectedArmVisible,
+  REACH_REST_SAMPLES,
+  REACH_STABLE_WINDOW,
+  resolveDisplayModelLabel,
+  stableReachEstimate,
+  type ArmSelectionIssue,
+  type ReachSample,
+} from "../../core/poseLogic";
 
 export type CameraStatus = "idle" | "requesting" | "ready" | "denied" | "missing" | "error";
 export type { Exercise, Light, Mode, Side } from "../../types";
@@ -137,147 +148,7 @@ function readHistory(key: string | null): SessionSummary[] {
   }
 }
 
-interface ReachSample { angle: number; at: number }
-const REACH_REST_SAMPLES = 8;
-const REACH_STABLE_WINDOW = 7;
-const REACH_MIN_LIFT_DEGREES = 6;
 const REP_TOAST_MS = 2_000;
-
-function median(values: number[]): number {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
-}
-
-/** Highest median from a short continuous window, excluding resting pose and isolated spikes. */
-function stableReachEstimate(samples: ReachSample[]): number {
-  if (samples.length < REACH_REST_SAMPLES + REACH_STABLE_WINDOW) return 0;
-  const restingAngle = median(samples.slice(0, REACH_REST_SAMPLES).map((sample) => sample.angle));
-  const activeSamples = samples.slice(REACH_REST_SAMPLES);
-  let highestStableAngle = 0;
-  for (let end = REACH_STABLE_WINDOW; end <= activeSamples.length; end++) {
-    const window = activeSamples.slice(end - REACH_STABLE_WINDOW, end);
-    if (window[window.length - 1].at - window[0].at > 650) continue;
-    const stableAngle = median(window.map((sample) => sample.angle));
-    if (stableAngle - restingAngle >= REACH_MIN_LIFT_DEGREES) {
-      highestStableAngle = Math.max(highestStableAngle, stableAngle);
-    }
-  }
-  return Math.round(highestStableAngle);
-}
-
-function landmarkInView(landmark: { x: number; y: number; visibility: number } | undefined, minVisibility: number): boolean {
-  return Boolean(
-    landmark
-    && Number.isFinite(landmark.x)
-    && Number.isFinite(landmark.y)
-    && landmark.visibility >= minVisibility
-    && landmark.x >= 0
-    && landmark.x <= 1
-    && landmark.y >= 0
-    && landmark.y <= 1,
-  );
-}
-
-function isSelectedArmVisible(frame: PoseFrame, side: Side): boolean {
-  const shoulderIndex = side === "left" ? 11 : 12;
-  const elbowIndex = side === "left" ? 13 : 14;
-  const wristIndex = side === "left" ? 15 : 16;
-  const shoulderWorld = frame.world[shoulderIndex];
-  const elbowWorld = frame.world[elbowIndex];
-  const wristWorld = frame.world[wristIndex];
-  return (
-    landmarkInView(frame.image[11], 0.5)
-    && landmarkInView(frame.image[12], 0.5)
-    && landmarkInView(frame.image[shoulderIndex], 0.5)
-    && landmarkInView(frame.image[elbowIndex], 0.5)
-    && Boolean(frame.image[wristIndex] && frame.image[wristIndex].visibility >= 0.5)
-    && Boolean(shoulderWorld && shoulderWorld.visibility >= 0.5 && elbowWorld && elbowWorld.visibility >= 0.5 && wristWorld && wristWorld.visibility >= 0.5)
-  );
-}
-
-type Vec3 = { x: number; y: number; z: number };
-const sub3 = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-const dot3 = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
-const len3 = (v: Vec3): number => Math.hypot(v.x, v.y, v.z);
-const norm3 = (v: Vec3): Vec3 => {
-  const l = len3(v);
-  return l > 1e-6 ? { x: v.x / l, y: v.y / l, z: v.z / l } : { x: 0, y: 0, z: 0 };
-};
-const cross3 = (a: Vec3, b: Vec3): Vec3 => ({
-  x: a.y * b.z - a.z * b.y,
-  y: a.z * b.x - a.x * b.z,
-  z: a.x * b.y - a.y * b.x,
-});
-
-function measureWorldArmAngle(frame: PoseFrame, side: Side): number | null {
-  const shoulderIndex = side === "left" ? 11 : 12;
-  const elbowIndex = side === "left" ? 13 : 14;
-  const shoulder = frame.world[shoulderIndex];
-  const elbow = frame.world[elbowIndex];
-  const lShoulder = frame.world[11];
-  const rShoulder = frame.world[12];
-  const lHip = frame.world[23];
-  const rHip = frame.world[24];
-  if (!shoulder || !elbow || shoulder.visibility < 0.5 || elbow.visibility < 0.5) return null;
-  let torso: Vec3 = { x: 0, y: 1, z: 0 };
-  if (lShoulder && rShoulder && lHip && rHip
-    && lShoulder.visibility >= 0.5 && rShoulder.visibility >= 0.5
-    && lHip.visibility >= 0.5 && rHip.visibility >= 0.5) {
-    const sMid = { x: (lShoulder.x + rShoulder.x) / 2, y: (lShoulder.y + rShoulder.y) / 2, z: (lShoulder.z + rShoulder.z) / 2 };
-    const hMid = { x: (lHip.x + rHip.x) / 2, y: (lHip.y + rHip.y) / 2, z: (lHip.z + rHip.z) / 2 };
-    const candidate = sub3(hMid, sMid);
-    if (len3(candidate) > 1e-5) torso = candidate;
-  }
-  const arm = sub3(elbow, shoulder);
-  const denom = len3(torso) * len3(arm);
-  if (denom <= 1e-6) return null;
-  const cos = Math.max(-1, Math.min(1, dot3(torso, arm) / denom));
-  return Math.acos(cos) * 180 / Math.PI;
-}
-
-/** Detect whether the raised upper arm is oriented sideways (abduction) or forward (flexion) in 3D chest coordinates. */
-function detectRaiseDirectionMismatch(frame: PoseFrame, side: Side, expected: Exercise): boolean {
-  const lShoulder = frame.world[11];
-  const rShoulder = frame.world[12];
-  const activeShoulder = frame.world[side === "left" ? 11 : 12];
-  const activeElbow = frame.world[side === "left" ? 13 : 14];
-  const lHip = frame.world[23];
-  const rHip = frame.world[24];
-  if (!lShoulder || !rShoulder || !activeShoulder || !activeElbow
-    || lShoulder.visibility < 0.5 || rShoulder.visibility < 0.5
-    || activeShoulder.visibility < 0.5 || activeElbow.visibility < 0.5) {
-    return false;
-  }
-  let up: Vec3 = { x: 0, y: -1, z: 0 };
-  if (lHip && rHip && lHip.visibility >= 0.5 && rHip.visibility >= 0.5) {
-    const sMid = { x: (lShoulder.x + rShoulder.x) / 2, y: (lShoulder.y + rShoulder.y) / 2, z: (lShoulder.z + rShoulder.z) / 2 };
-    const hMid = { x: (lHip.x + rHip.x) / 2, y: (lHip.y + rHip.y) / 2, z: (lHip.z + rHip.z) / 2 };
-    const cand = sub3(sMid, hMid);
-    if (len3(cand) > 1e-5) up = norm3(cand);
-  }
-  const shoulderSpan = side === "left" ? sub3(lShoulder, rShoulder) : sub3(rShoulder, lShoulder);
-  const lateralRaw = {
-    x: shoulderSpan.x - up.x * dot3(shoulderSpan, up),
-    y: shoulderSpan.y - up.y * dot3(shoulderSpan, up),
-    z: shoulderSpan.z - up.z * dot3(shoulderSpan, up),
-  };
-  if (len3(lateralRaw) < 1e-4) return false;
-  const lateralAxis = norm3(lateralRaw);
-  const forwardAxis = norm3(cross3(up, lateralAxis));
-  const arm = sub3(activeElbow, activeShoulder);
-  const horiz = {
-    x: arm.x - up.x * dot3(arm, up),
-    y: arm.y - up.y * dot3(arm, up),
-    z: arm.z - up.z * dot3(arm, up),
-  };
-  const sideComp = dot3(horiz, lateralAxis);
-  const frontComp = Math.abs(dot3(horiz, forwardAxis));
-  if (expected === "front_raise") {
-    return sideComp > Math.max(0.05, frontComp * 1.25);
-  }
-  return frontComp > Math.max(0.05, sideComp * 1.25);
-}
 
 export function useSession(config: { userId?: string; mode: Mode; exercise: Exercise; side: Side; language: Language; maxTargetAngle?: number; baselineAngle?: number; patientProfile?: PatientProfile | null; checkins?: SessionCheckin[] }) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -303,13 +174,21 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
   const repsInSetRef = useRef(0);
   const restUntilRef = useRef(0);
   const attemptMismatchRef = useRef(false);
+  const mismatchFramesRef = useRef(0);
   const mismatchUntilRef = useRef(0);
+  const wrongHandFramesRef = useRef(0);
   const wrongHandUntilRef = useRef(0);
+  const wrongHandKindRef = useRef<ArmSelectionIssue | null>(null);
   const resetAngleRef = useRef(20);
   const startedAtRef = useRef(0);
   const lastUiUpdateAtRef = useRef(0);
   const lastLeanSampleAtRef = useRef(0);
   const lastRepCueUntilRef = useRef(0);
+  const lastRepCueKeyRef = useRef<MessageKey>("good_form");
+  const lastRepCueLightRef = useRef<Light>("green");
+  const lastUiLightRef = useRef<Light>("green");
+  const lastUiMessageRef = useRef<MessageKey>("good_form");
+  const lastUiPhaseRef = useRef("ready");
   const showPoseOverlayRef = useRef(true);
 
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>("idle");
@@ -326,7 +205,7 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
   const [measuredReach, setMeasuredReach] = useState(0);
   const [reachReady, setReachReady] = useState(false);
   const [exerciseMismatch, setExerciseMismatch] = useState(false);
-  const [wrongHand, setWrongHand] = useState<"left_for_right" | "right_for_left" | null>(null);
+  const [wrongHand, setWrongHand] = useState<ArmSelectionIssue | null>(null);
   const [completedSets, setCompletedSets] = useState(0);
   const [repsInSet, setRepsInSet] = useState(0);
   const [restSecondsLeft, setRestSecondsLeft] = useState(0);
@@ -545,14 +424,18 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
 
   function applyModelLabel(rep: RepEvent, label: string, runGeneration: number) {
     if (sessionGenerationRef.current !== runGeneration) return;
+    const activeConfig = configRef.current;
+    const preset = PRESETS[activeConfig.mode][activeConfig.exercise];
+    const displayLabel = resolveDisplayModelLabel(rep, label, preset);
     if (label === "unknown") {
       setModelStatus("unavailable");
+      if (!rep.valid) setLatestModelLabel(displayLabel);
       return;
     }
     const labeledRep = { ...rep, mlLabel: label };
     repsRef.current = repsRef.current.map((item) => item.index === rep.index ? labeledRep : item);
     setReps(repsRef.current);
-    setLatestModelLabel(label);
+    setLatestModelLabel(displayLabel);
 
     const currentSummary = summaryRef.current;
     if (!currentSummary || currentSummary.id !== sessionIdRef.current) return;
@@ -590,21 +473,37 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
               if (sessionGenerationRef.current !== runGeneration) return;
               applyModelLabel(numberedRep, predictRep(numberedRep).label, runGeneration);
             })
-            .catch(() => setModelStatus("unavailable")),
+            .catch(() => {
+              setModelStatus("unavailable");
+              if (!numberedRep.valid) {
+                setLatestModelLabel(resolveDisplayModelLabel(numberedRep, "unknown", preset));
+              }
+            }),
         );
 
       if (!numberedRep.valid) {
         setBlockedReps((count) => count + 1);
         const blockedCue: MessageKey = numberedRep.reasons.length > 0 ? "rep_blocked" : "lift_higher";
+        const blockedLight: Light = blockedCue === "rep_blocked" ? "red" : "yellow";
         lastRepCueUntilRef.current = Date.now() + REP_TOAST_MS;
+        lastRepCueKeyRef.current = blockedCue;
+        lastRepCueLightRef.current = blockedLight;
+        lastUiMessageRef.current = blockedCue;
+        lastUiLightRef.current = blockedLight;
         setMessage(blockedCue);
+        setLight(blockedLight);
         void playFeedbackCue(blockedCue);
         return;
       }
 
       setTrueReps((count) => count + 1);
       lastRepCueUntilRef.current = Date.now() + REP_TOAST_MS;
+      lastRepCueKeyRef.current = "rep_counted";
+      lastRepCueLightRef.current = "green";
+      lastUiMessageRef.current = "rep_counted";
+      lastUiLightRef.current = "green";
       setMessage("rep_counted");
+      setLight("green");
       const plan = patientPlanRef.current;
       const targetReps = plan?.status === "ready" ? plan.reps : 10;
       const targetSets = plan?.status === "ready" ? plan.sets : 1;
@@ -658,6 +557,11 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
     setPhase("ready");
     setLight("green");
     setMessage("good_form");
+    lastUiLightRef.current = "green";
+    lastUiMessageRef.current = "good_form";
+    lastUiPhaseRef.current = "ready";
+    lastRepCueKeyRef.current = "good_form";
+    lastRepCueLightRef.current = "green";
     const preset = PRESETS[config.mode][config.exercise];
     const personalCap = config.maxTargetAngle ?? preset.targetAngle;
     const safeObservedCap = Math.max(1, Math.min(measuredReach, personalCap));
@@ -666,8 +570,11 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
     targetAngleRef.current = sessionTarget;
     setTargetAngle(sessionTarget);
     attemptMismatchRef.current = false;
+    mismatchFramesRef.current = 0;
     mismatchUntilRef.current = 0;
+    wrongHandFramesRef.current = 0;
     wrongHandUntilRef.current = 0;
+    wrongHandKindRef.current = null;
     setExerciseMismatch(false);
     setWrongHand(null);
     completedSetsRef.current = 0;
@@ -745,12 +652,21 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
     setPhase("ready");
     setLight("green");
     setMessage("good_form");
+    lastUiLightRef.current = "green";
+    lastUiMessageRef.current = "good_form";
+    lastUiPhaseRef.current = "ready";
+    lastRepCueUntilRef.current = 0;
+    lastRepCueKeyRef.current = "good_form";
+    lastRepCueLightRef.current = "green";
     setArmAngle(0);
     setExerciseMismatch(false);
     setWrongHand(null);
     attemptMismatchRef.current = false;
+    mismatchFramesRef.current = 0;
     mismatchUntilRef.current = 0;
+    wrongHandFramesRef.current = 0;
     wrongHandUntilRef.current = 0;
+    wrongHandKindRef.current = null;
     repsRef.current = [];
     trackerRef.current = null;
     sessionCalibrationRef.current = null;
@@ -766,10 +682,15 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
     setRestSecondsLeft(0);
     setPhase("ready");
     setLight("green");
+    lastUiLightRef.current = "green";
+    lastUiPhaseRef.current = "ready";
     trackerRef.current = createTracker(sessionGenerationRef.current, targetAngleRef.current);
     attemptMismatchRef.current = false;
+    mismatchFramesRef.current = 0;
     mismatchUntilRef.current = 0;
+    wrongHandFramesRef.current = 0;
     wrongHandUntilRef.current = 0;
+    wrongHandKindRef.current = null;
     setExerciseMismatch(false);
     setWrongHand(null);
   }
@@ -877,7 +798,7 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
                 const result = calibratorRef.current.push(frame, activeSide);
                 const progress = Math.round(result.progress * 100);
                 setCalibrationProgress((current) => current === progress ? current : progress);
-                setCalibrationHint(null);
+                setCalibrationHint(result.done ? null : (result.hint ?? null));
                 if (result.done && result.cal) {
                   calibrationRef.current = result.cal;
                   calibratingRef.current = false;
@@ -915,52 +836,107 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
               if (frame && runningRef.current && sessionCal && trackerRef.current && restUntilRef.current === 0) {
                 const rawFeatures = computeFeatures(frame, sessionCal);
                 const features = rawFeatures.visible && selectedArmVisible ? rawFeatures : { ...rawFeatures, visible: false };
-                const otherSide: Side = activeSide === "left" ? "right" : "left";
-                const otherArmInView = isSelectedArmVisible(frame, otherSide);
-                const otherArmAngle = otherArmInView ? measureWorldArmAngle(frame, otherSide) : null;
-                const wrongHandThreshold = Math.max(26, Math.round(targetAngleRef.current * 0.65));
-                const selectedResting = !features.visible || features.armAngle <= Math.max(resetAngleRef.current + 5, 24);
-                const raisingWrongHand = otherArmAngle !== null && otherArmAngle >= wrongHandThreshold && selectedResting;
+                const selectionIssue = detectArmSelectionIssue({
+                  frame,
+                  activeSide,
+                  selectedVisible: features.visible,
+                  selectedArmAngle: features.armAngle,
+                  resetAngle: resetAngleRef.current,
+                  targetAngle: targetAngleRef.current,
+                });
 
-                if (raisingWrongHand) {
-                  wrongHandUntilRef.current = Date.now() + 2_500;
-                  setWrongHand(otherSide === "left" ? "left_for_right" : "right_for_left");
-                  void playFeedbackCue(otherSide === "left" ? "wrong_hand_left" : "wrong_hand_right");
-                } else if (Date.now() >= wrongHandUntilRef.current || (features.visible && features.armAngle > Math.max(resetAngleRef.current + 6, 26))) {
-                  wrongHandUntilRef.current = 0;
-                  setWrongHand((current) => current ? null : current);
+                if (selectionIssue) {
+                  wrongHandFramesRef.current += 1;
+                  if (wrongHandFramesRef.current >= 2) {
+                    wrongHandUntilRef.current = Date.now() + 2_500;
+                    wrongHandKindRef.current = selectionIssue;
+                    setWrongHand(selectionIssue);
+                    const cueKey = selectionIssue === "left_for_right"
+                      ? "wrong_hand_left"
+                      : selectionIssue === "right_for_left"
+                        ? "wrong_hand_right"
+                        : selectionIssue === "both_for_left"
+                          ? "both_hands_left"
+                          : "both_hands_right";
+                    void playFeedbackCue(cueKey);
+                  }
+                } else {
+                  wrongHandFramesRef.current = 0;
+                  const singleWrongClearedBySelectedLift = wrongHandKindRef.current !== "both_for_left"
+                    && wrongHandKindRef.current !== "both_for_right"
+                    && features.visible
+                    && features.armAngle > Math.max(resetAngleRef.current + 6, 26);
+                  if (Date.now() >= wrongHandUntilRef.current || singleWrongClearedBySelectedLift) {
+                    wrongHandUntilRef.current = 0;
+                    wrongHandKindRef.current = null;
+                    setWrongHand((current) => current ? null : current);
+                  }
                 }
 
-                const directionCheckMin = Math.min(28, Math.max(20, Math.round(targetAngleRef.current * 0.65)));
-                if (features.visible && features.armAngle >= directionCheckMin) {
-                  if (detectRaiseDirectionMismatch(frame, activeSide, activeExercise)) {
+                const directionCheckMin = Math.min(35, Math.max(26, Math.round(targetAngleRef.current * 0.7)));
+                if (features.visible && features.armAngle >= directionCheckMin && detectRaiseDirectionMismatch(frame, activeSide, activeExercise)) {
+                  mismatchFramesRef.current += 1;
+                  if (mismatchFramesRef.current >= 3) {
                     attemptMismatchRef.current = true;
                     mismatchUntilRef.current = Date.now() + 2_500;
                     setExerciseMismatch(true);
                     void playFeedbackCue(activeExercise === "front_raise" ? "wrong_side_movement" : "wrong_front_movement");
                   }
+                } else {
+                  mismatchFramesRef.current = 0;
                 }
 
                 const update = trackerRef.current.update(features);
-                if (update.message) {
-                  setMessage(update.message);
-                  if (update.message === "rep_counted" || update.message === "rep_blocked") {
-                    lastRepCueUntilRef.current = Date.now() + REP_TOAST_MS;
-                  } else {
-                    if (update.message === "lift_higher") lastRepCueUntilRef.current = Date.now() + REP_TOAST_MS;
-                    void playFeedbackCue(update.message);
-                  }
-                } else if (update.light === "green" && Date.now() >= lastRepCueUntilRef.current) {
-                  setMessage((current) => current === "good_form" ? current : "good_form");
+                if (update.message === "lift_higher") {
+                  lastRepCueUntilRef.current = Date.now() + REP_TOAST_MS;
+                  lastRepCueKeyRef.current = "lift_higher";
+                  lastRepCueLightRef.current = "yellow";
+                }
+                if (update.audioCue && update.audioCue !== "rep_counted" && update.audioCue !== "rep_blocked") {
+                  void playFeedbackCue(update.audioCue);
                 }
 
-                const alertBorder = attemptMismatchRef.current || wrongHandUntilRef.current > Date.now();
+                const nowMs = Date.now();
+                const repJustFinished = update.message === "rep_counted" || update.message === "rep_blocked" || update.message === "lift_higher";
+                let targetMessage: MessageKey = "good_form";
+                let targetLight: Light = update.light;
+
+                if (!features.visible) {
+                  targetMessage = "move_into_view";
+                } else if (repJustFinished) {
+                  targetMessage = lastRepCueKeyRef.current;
+                  targetLight = update.light === "red" ? "red" : lastRepCueLightRef.current;
+                } else if (update.light !== "green") {
+                  lastRepCueUntilRef.current = 0;
+                  targetMessage = update.message ?? "good_form";
+                } else if (nowMs < lastRepCueUntilRef.current) {
+                  targetMessage = lastRepCueKeyRef.current;
+                  targetLight = lastRepCueLightRef.current;
+                } else {
+                  targetMessage = update.message ?? "good_form";
+                }
+
+                const alertBorder = attemptMismatchRef.current || wrongHandUntilRef.current > nowMs;
+                const resolvedLight: Light = alertBorder ? "red" : targetLight;
+                const nextPhase = update.phase.toLowerCase();
+
+                if (resolvedLight !== lastUiLightRef.current) {
+                  lastUiLightRef.current = resolvedLight;
+                  setLight(resolvedLight);
+                }
+                if (targetMessage !== lastUiMessageRef.current) {
+                  lastUiMessageRef.current = targetMessage;
+                  setMessage(targetMessage);
+                }
+                if (nextPhase !== lastUiPhaseRef.current) {
+                  lastUiPhaseRef.current = nextPhase;
+                  setPhase(nextPhase);
+                }
+
                 if (timestamp - lastUiUpdateAtRef.current >= 120) {
                   lastUiUpdateAtRef.current = timestamp;
                   setArmVisible(features.visible && Number.isFinite(features.armAngle));
                   setArmAngle(features.visible && Number.isFinite(features.armAngle) ? Math.round(features.armAngle) : 0);
-                  setPhase(update.phase.toLowerCase());
-                  setLight(alertBorder ? "red" : update.light);
                 }
                 if (features.visible && timestamp - lastLeanSampleAtRef.current >= 500) {
                   lastLeanSampleAtRef.current = timestamp;
@@ -969,6 +945,7 @@ export function useSession(config: { userId?: string; mode: Mode; exercise: Exer
 
                 if (update.phase === "IDLE") {
                   attemptMismatchRef.current = false;
+                  mismatchFramesRef.current = 0;
                   if (Date.now() >= mismatchUntilRef.current) {
                     setExerciseMismatch((current) => current ? false : current);
                   }

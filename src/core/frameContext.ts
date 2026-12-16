@@ -8,6 +8,8 @@ export interface FrameDimensions {
 export interface CalibrationMeta {
   earAngle0: number;
   calibratedWithHips: boolean;
+  trunkPitch0?: number;
+  earVertical0?: number;
 }
 
 const dimensionsByFrame = new WeakMap<PoseFrame, FrameDimensions>();

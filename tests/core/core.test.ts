@@ -7,6 +7,13 @@ import { RepTracker } from '../../src/core/stateMachine';
 import { PRESETS } from '../../src/core/thresholds';
 import { summarizeReps } from '../../src/core/summary';
 import { predictRep } from '../../src/ml/classifier';
+import {
+  detectArmSelectionIssue,
+  detectRaiseDirectionMismatch,
+  isSelectedArmVisible,
+  resolveDisplayModelLabel,
+  stableReachEstimate,
+} from '../../src/core/poseLogic';
 import { makePatientPlan } from '../../src/ui/patientPlan';
 import type { PatientProfile } from '../../src/storage/patient';
 
@@ -63,8 +70,21 @@ describe('Calibrator', () => {
 
   it('requires visible shoulders, hips, active ear, and steady frames before completing', () => {
     const calibrator = new Calibrator();
-    expect(calibrator.push(poseFrame(0, { hideImageHips: true }), 'left').done).toBe(false);
+    const missingHips = calibrator.push(poseFrame(0, { hideImageHips: true }), 'left');
+    expect(missingHips.done).toBe(false);
+    expect(missingHips.hint).toBe('low_visibility');
     expect(calibrator.push(poseFrame(3000, { hideImageHips: true }), 'left').done).toBe(false);
+  });
+
+  it('flags movement hint when posture sways mid-calibration', () => {
+    const calibrator = new Calibrator();
+    expect(calibrator.push(poseFrame(0), 'left').done).toBe(false);
+    const swayed = poseFrame(500);
+    swayed.image[11] = { x: 0.52, y: 0.3, z: 0, visibility: 0.9 };
+    swayed.image[12] = { x: 0.72, y: 0.3, z: 0, visibility: 0.9 };
+    const result = calibrator.push(swayed, 'left');
+    expect(result.done).toBe(false);
+    expect(result.hint).toBe('moved');
   });
 });
 
@@ -87,6 +107,41 @@ describe('computeFeatures', () => {
     expect(result.visible).toBe(true);
     expect(result.hipsFallback).toBe(true);
     expect(result.armAngle).toBeCloseTo(0);
+  });
+
+  it('keeps frames visible during front raises when the wrist is occluded', () => {
+    const occludedWrist = poseFrame(300);
+    occludedWrist.image[15] = { ...occludedWrist.image[15], visibility: 0.1 };
+    occludedWrist.world[15] = { ...occludedWrist.world[15], visibility: 0.1 };
+    const result = computeFeatures(occludedWrist, calibration);
+    expect(result.visible).toBe(true);
+  });
+
+  it('avoids 360-degree shoulderTilt wraparound in mirrored webcam coordinates and detects yaw-masked shrugs', () => {
+    const cal = new Calibrator();
+    const webcamNeutral = (t: number) => {
+      const frame = poseFrame(t);
+      // Real front-facing camera: subject left (11/7/23) has larger x than subject right (12/8/24).
+      frame.image[7] = { x: 0.58, y: 0.15, z: 0, visibility: 0.9 };
+      frame.image[8] = { x: 0.42, y: 0.15, z: 0, visibility: 0.9 };
+      frame.image[11] = { x: 0.6, y: 0.3, z: 0, visibility: 0.9 };
+      frame.image[12] = { x: 0.4, y: 0.3, z: 0, visibility: 0.9 };
+      frame.image[13] = { x: 0.6, y: 0.45, z: 0, visibility: 0.9 };
+      frame.image[14] = { x: 0.4, y: 0.45, z: 0, visibility: 0.9 };
+      frame.image[23] = { x: 0.55, y: 0.7, z: 0, visibility: 0.9 };
+      frame.image[24] = { x: 0.45, y: 0.7, z: 0, visibility: 0.9 };
+      return frame;
+    };
+    for (const t of [0, 800, 1600, 2400]) cal.push(webcamNeutral(t), 'left');
+    const calibrated = cal.push(webcamNeutral(3100), 'left').cal!;
+
+    const shruggedTurned = webcamNeutral(3300);
+    // Slight torso turn narrows 2D shoulderWidth while left shoulder hikes toward left ear.
+    shruggedTurned.image[11] = { x: 0.57, y: 0.23, z: 0, visibility: 0.9 };
+    shruggedTurned.image[12] = { x: 0.43, y: 0.31, z: 0, visibility: 0.9 };
+    const result = computeFeatures(shruggedTurned, calibrated);
+    expect(Math.abs(result.shoulderTilt)).toBeLessThan(30);
+    expect(result.shrugPct).toBeGreaterThan(11);
   });
 });
 
@@ -167,6 +222,119 @@ describe('RepTracker', () => {
     }
     expect(events).toHaveLength(1);
     expect(events[0].valid).toBe(true);
+  });
+
+  it('blocks staggered lean and shrug within the same rep and brief 2-frame red peaks', () => {
+    const events: RepEvent[] = [];
+    const tracker = new RepTracker(PRESETS.stroke.side_raise, (event) => events.push(event));
+    // Staggered mild lean followed later in the same rep by mild shrug.
+    for (const [t, angle, lean, shrug] of [
+      [0, 10, 0, 0],
+      [150, 28, 9, 0],
+      [350, 62, 2, 8],
+      [550, 45, 2, 0],
+      [750, 12, 0, 0],
+    ] as const) {
+      tracker.update(features(t, angle, lean, shrug));
+    }
+    expect(events).toHaveLength(1);
+    expect(events[0].valid).toBe(false);
+    expect(events[0].reasons).toEqual(expect.arrayContaining(['lean', 'shrug']));
+
+    // Brief 2-frame red shrug (< 100ms total) still blocks the rep.
+    for (const [t, angle, shrug] of [
+      [1000, 10, 0],
+      [1040, 25, 0],
+      [1080, 62, 13],
+      [1120, 48, 13],
+      [1160, 12, 0],
+    ] as const) {
+      tracker.update(features(t, angle, 0, shrug));
+    }
+    expect(events).toHaveLength(2);
+    expect(events[1].valid).toBe(false);
+    expect(events[1].reasons).toContain('shrug');
+  });
+
+  it('updates visual warnings immediately without waiting for the 4-second audio cooldown', () => {
+    const tracker = new RepTracker(PRESETS.stroke.side_raise, () => undefined);
+    const first = tracker.update(features(1000, 35, 9, 0));
+    expect(first.message).toBe('lean_left');
+    expect(first.audioCue).toBe('lean_left');
+
+    const second = tracker.update(features(1500, 45, 0, 8));
+    expect(second.message).toBe('keep_shoulders_down');
+    expect(second.audioCue).toBeUndefined();
+  });
+});
+
+describe('poseLogic helpers', () => {
+  it('computes range assessment reliably at ~6 FPS', () => {
+    const samples = [
+      { angle: 8, at: 0 },
+      { angle: 9, at: 180 },
+      { angle: 8, at: 360 },
+      { angle: 10, at: 540 },
+      { angle: 9, at: 720 },
+      { angle: 42, at: 900 },
+      { angle: 58, at: 1080 },
+      { angle: 61, at: 1260 },
+      { angle: 60, at: 1440 },
+      { angle: 59, at: 1620 },
+    ];
+    expect(stableReachEstimate(samples)).toBe(59);
+  });
+
+  it('detects both wrong-arm-only and simultaneous both-arms raising without false triggers on wrist occlusion', () => {
+    const frame = poseFrame(100);
+    // Pointing arm forward with occluded wrist keeps arm visible.
+    frame.image[15].visibility = 0.1;
+    expect(isSelectedArmVisible(frame, 'left')).toBe(true);
+
+    // Selected right arm resting, left arm raised sideways to ~90 deg.
+    frame.world[13] = { x: -0.35, y: 0, z: 0, visibility: 0.9 };
+    expect(
+      detectArmSelectionIssue({
+        frame,
+        activeSide: 'right',
+        selectedVisible: true,
+        selectedArmAngle: 10,
+        resetAngle: 18,
+        targetAngle: 40,
+      }),
+    ).toBe('left_for_right');
+
+    // Both arms raised at the same time.
+    frame.world[14] = { x: 0.35, y: 0, z: 0, visibility: 0.9 };
+    expect(
+      detectArmSelectionIssue({
+        frame,
+        activeSide: 'right',
+        selectedVisible: true,
+        selectedArmAngle: 75,
+        resetAngle: 18,
+        targetAngle: 40,
+      }),
+    ).toBe('both_for_right');
+  });
+
+  it('distinguishes front raises from side raises and reconciles UI model labels', () => {
+    const frontFrame = poseFrame(100);
+    frontFrame.world[13] = { x: -0.1, y: 0, z: -0.28, visibility: 0.9 };
+    expect(detectRaiseDirectionMismatch(frontFrame, 'left', 'front_raise')).toBe(false);
+    expect(detectRaiseDirectionMismatch(frontFrame, 'left', 'side_raise')).toBe(true);
+
+    const blockedShrug: RepEvent = {
+      index: 1, t: 1000, valid: false, reasons: ['shrug'],
+      peakArm: 45, peakLean: 2, peakShrug: 12, minTorso: 0.99, durationMs: 1400, riseSpeed: 32,
+    };
+    expect(resolveDisplayModelLabel(blockedShrug, 'clean', PRESETS.stroke.side_raise)).toBe('shrug');
+
+    const cleanLowRom: RepEvent = {
+      index: 2, t: 2500, valid: true, reasons: [],
+      peakArm: 42, peakLean: 6, peakShrug: 2, minTorso: 0.99, durationMs: 1400, riseSpeed: 30,
+    };
+    expect(resolveDisplayModelLabel(cleanLowRom, 'combined', PRESETS.stroke.side_raise)).toBe('clean');
   });
 });
 

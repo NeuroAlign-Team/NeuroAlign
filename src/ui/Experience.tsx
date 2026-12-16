@@ -253,7 +253,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
     side: side === "left" ? "left" : "right",
     language,
     maxTargetAngle: patientProfile ? reachCeilings[patientProfile.reach] : undefined,
-    baselineAngle: (patientProfile?.side === side && patientProfile.baselineAngle > 0) ? patientProfile.baselineAngle : (patientProfile ? reachCeilings[patientProfile.reach] : 0),
+    baselineAngle: (patientProfile?.side === side && patientProfile.baselineAngle > 0) ? patientProfile.baselineAngle : 0,
     patientProfile,
     checkins,
   });
@@ -694,7 +694,8 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
 
   const trimmedHistoryQuery = historyQuery.trim();
   const visibleHistory = trimmedHistoryQuery ? (searchedHistory ?? session.history) : session.history;
-  const isExerciseAlert = Boolean(session.wrongHand || session.exerciseMismatch || session.light === "red");
+  const isExerciseAlert = Boolean(session.wrongHand || session.exerciseMismatch || session.light === "red" || session.message === "rep_blocked");
+  const activeArmCopy = copy((side === "left" ? "leftArmLabel" : "rightArmLabel"));
 
   return (
     <div className="app-shell">
@@ -886,7 +887,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
               <section className="placement-screen flex flex-1 flex-col" aria-labelledby="placement-title">
                 <StepProgress current={1} language={language} />
                 <div className="placement-heading-row">
-                  <ScreenHeading id="placement-title" eyebrow={`${modeName(mode, language)} — ${exerciseName(exercise, language)}`} title={copy("placement")} description={copy("placementLead")} className="placement-heading" />
+                  <ScreenHeading id="placement-title" eyebrow={`${modeName(mode, language)} · ${activeArmCopy} — ${exerciseName(exercise, language)}`} title={copy("placement")} description={copy("placementLead")} className="placement-heading" />
                   <div className="placement-edition" aria-hidden="true"><span>02</span><i /><span>03</span></div>
                 </div>
                 <div className="placement-layout">
@@ -899,7 +900,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                     {session.cameraStatus === "denied" || session.cameraStatus === "missing" || session.cameraStatus === "error" ? (
                       <div role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-[#e5908d]/25 bg-[#e5908d]/[.07] p-4 text-sm text-[#f2d2ce]"><WarningCircle size={20} className="mt-0.5 shrink-0" />{copy(session.cameraError)}</div>
                     ) : null}
-                    {session.visionError && <div role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-[#e5908d]/25 bg-[#e5908d]/[.07] p-4 text-sm text-[#f2d2ce]"><WarningCircle size={20} className="mt-0.5 shrink-0" />{copy("visionError")}</div>}
+                    {session.visionError && <div role="alert" className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-[#e5908d]/25 bg-[#e5908d]/[.07] p-4 text-sm text-[#f2d2ce]"><span className="flex items-start gap-2"><WarningCircle size={20} className="mt-0.5 shrink-0" />{copy("visionError")}</span><button className="quiet-button" type="button" onClick={() => void session.startCamera()}>{copy("retry")}</button></div>}
                   </div>
                   <div className="placement-checklist">
                     <h2 className="placement-guide-heading">{copy("cameraChecklist")}</h2>
@@ -936,7 +937,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                 <StepProgress current={2} language={language} />
                 <div className="calibration-layout">
                   <div className="calibration-copy">
-                    <div className="eyebrow">{copy("calibration")}</div>
+                    <div className="eyebrow">{copy("calibration")} · {activeArmCopy} · {exerciseName(exercise, language)}</div>
                     <h1 className="screen-heading" id="calibration-title">{session.measuringReach || (session.calibrationReady && !session.reachReady) ? copy("rangeMeasureTitle") : session.reachReady ? copy("reachReady") : copy("holdStill")}</h1>
                     <p className="screen-description">{session.measuringReach || (session.calibrationReady && !session.reachReady) ? copy("baselineLead") : session.reachReady ? copy("rangeCompleteLead") : copy("calibrationLead")}</p>
                     <div className="calibration-readout">
@@ -1006,7 +1007,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
             {screen === "exercise" && (
               <section className="flex flex-1 flex-col" aria-labelledby="exercise-title">
                 <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                  <div><div className="eyebrow">{practiceLabel(mode, patientProfile?.seated ?? true, language)} · {exerciseName(exercise, language)}</div><h1 className="screen-heading mb-0" id="exercise-title">{copy("exerciseTitle")}</h1></div>
+                  <div><div className="eyebrow">{practiceLabel(mode, patientProfile?.seated ?? true, language)} · {activeArmCopy} · {exerciseName(exercise, language)}</div><h1 className="screen-heading mb-0" id="exercise-title">{copy("exerciseTitle")}</h1></div>
                   <span className="pill"><span className="status-dot" aria-hidden="true" /> {copy("cameraOn")}</span>
                 </div>
                 <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -1021,7 +1022,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                 )}
                 <div className="training-layout">
                   <div>
-                    <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} onSwitchCamera={() => void session.switchCamera()} cameraFacingMode={session.cameraFacingMode} light={session.wrongHand || session.exerciseMismatch ? "red" : session.light} cameraReady={session.cameraStatus === "ready"} language={language} />
+                    <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} onSwitchCamera={() => void session.switchCamera()} cameraFacingMode={session.cameraFacingMode} light={isExerciseAlert ? "red" : session.light} cameraReady={session.cameraStatus === "ready"} language={language} />
                     <div
                       className="feedback-banner mt-4"
                       data-light={isExerciseAlert ? "red" : session.light}
@@ -1030,17 +1031,25 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                       aria-atomic="true"
                     >
                       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white/[.06]" aria-hidden="true">
-                        {session.light === "green" && !session.wrongHand && !session.exerciseMismatch ? <CheckCircle size={23} weight="fill" className="text-[#79ba94]" /> : <WarningCircle size={23} weight="fill" className={session.light === "red" || session.wrongHand || session.exerciseMismatch ? "text-[#e5908d]" : "text-[#e3b969]"} />}
+                        {!isExerciseAlert && session.light === "green" ? <CheckCircle size={23} weight="fill" className="text-[#79ba94]" /> : <WarningCircle size={23} weight="fill" className={isExerciseAlert ? "text-[#e5908d]" : "text-[#e3b969]"} />}
                       </span>
                       <div>
                         <div className="font-extrabold">
                           {session.wrongHand
-                            ? copy(session.wrongHand === "left_for_right" ? "wrongHandLeft" : "wrongHandRight")
+                            ? copy(
+                                session.wrongHand === "left_for_right"
+                                  ? "wrongHandLeft"
+                                  : session.wrongHand === "right_for_left"
+                                    ? "wrongHandRight"
+                                    : session.wrongHand === "both_for_left"
+                                      ? "bothHandsLeft"
+                                      : "bothHandsRight",
+                              )
                             : session.exerciseMismatch
                               ? copy(exercise === "front_raise" ? "wrongSideMovement" : "wrongFrontMovement")
                               : copy(feedbackCopyKey[session.message])}
                         </div>
-                        <div className="mt-1 text-xs text-[#bac4cc]">{copy("ruleCheck")} · {copy(session.light === "green" && !session.wrongHand && !session.exerciseMismatch ? "readyStatus" : session.light === "yellow" && !session.wrongHand && !session.exerciseMismatch ? "adjust" : "formCheck")}</div>
+                        <div className="mt-1 text-xs text-[#bac4cc]">{copy("ruleCheck")} · {copy(isExerciseAlert ? "formCheck" : session.light === "yellow" ? "adjust" : "readyStatus")}</div>
                       </div>
                     </div>
                     {session.patientPlan?.status === "ready" && <div className="patient-dose-progress">
