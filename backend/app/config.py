@@ -29,8 +29,8 @@ class Settings(BaseSettings):
     db_pool_size: int = 10
     db_max_overflow: int = 10
 
-    # Supabase Auth / JWT verification
-    supabase_url: str = ""
+    # Supabase Auth / JWT verification (JWKS uses public SUPABASE_URL by default)
+    supabase_url: str = "https://xbezpdgajeubwtgdqjll.supabase.co"
     supabase_anon_key: str = ""
     supabase_jwt_secret: str = ""
     auth_audience: str = "authenticated"

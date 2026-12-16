@@ -125,4 +125,31 @@ describe("frontend security and durability guards", () => {
     });
     expect(restricted?.status).toBe("paused");
   });
+
+  it("initializes Supabase from built-in public defaults when env vars are missing", async () => {
+    const prevEnv = {
+      NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL,
+      VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY,
+    };
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "";
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "";
+    process.env.VITE_SUPABASE_URL = "";
+    process.env.VITE_SUPABASE_ANON_KEY = "";
+
+    try {
+      vi.resetModules();
+      vi.doUnmock("@/lib/supabase");
+      const freshSupabase = await import("../../src/lib/supabase");
+      expect(freshSupabase.supabaseConfigured).toBe(true);
+      expect(freshSupabase.supabase).not.toBeNull();
+    } finally {
+      for (const [key, val] of Object.entries(prevEnv)) {
+        if (val === undefined) delete process.env[key];
+        else process.env[key] = val;
+      }
+      vi.resetModules();
+    }
+  });
 });

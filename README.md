@@ -29,38 +29,40 @@ Camera video is processed on the device and is never uploaded or stored by the a
 
 ## Run Locally
 
-### 1. Environment Configuration
+### 1. Quick Start (Frontend Only)
 
-Copy the environment templates and fill in your Supabase credentials:
+Cloned copies connect out of the box using NeuroAlign's public RLS-protected Supabase configuration — no `.env.local` setup is required to run locally:
 
-- **Frontend** (`.env.example` → `.env.local`):
-  ```dotenv
-  NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-  NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLIC_ANON_KEY
-  NEXT_PUBLIC_API_BASE_URL=
-  BACKEND_INTERNAL_URL=http://127.0.0.1:8000
-  ```
-- **Backend** (`backend/.env.example` → `backend/.env`):
-  Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `DATABASE_URL` *(Supabase Connect → Session pooler URI; leave `DATABASE_URL=` blank only for offline local SQLite fallback)*.
+```bash
+npm ci
+npm run dev
+```
 
-Never put a Supabase `service_role` key in browser code or commit `.env` files. Apply the SQL migrations in `supabase/migrations/` in filename order, and add `http://localhost:3000` and `http://localhost` to Supabase Auth allowed redirect URLs.
+Open `http://localhost:3000`. Without FastAPI running locally, storage, adaptive scoring, and PDF exports automatically fall back to direct Supabase RLS and in-browser engines.
 
-### 2. Option A — Full Docker Stack
+### 2. Optional Custom Environment Overrides
+
+To point a clone at your own Supabase project instead, copy `.env.example` → `.env.local` and `backend/.env.example` → `backend/.env` and update:
+
+- **Frontend** (`.env.local`): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- **Backend** (`backend/.env`): `SUPABASE_URL`, optional `DATABASE_URL` *(Supabase Connect → Session pooler URI; leave blank for local SQLite fallback)*
+
+Never put a Supabase `service_role` key or database password in browser code or commit `.env` files. Apply `supabase/migrations/` in filename order on custom Supabase projects, and include `http://localhost:3000/**` in Supabase Auth allowed redirect URLs for password-reset/email-confirmation redirects.
+
+### 3. Option A — Full Docker Stack
 
 Runs Caddy (`:80`), static frontend (`:3000`), FastAPI (`:8000`), Redis, and the Python async worker:
 
 ```powershell
-docker compose --env-file .env.local up --build -d
+docker compose up --build -d
 ```
 
 Open `http://localhost`.
 
-### 3. Option B — Separate Dev Servers (Next.js + FastAPI)
+### 4. Option B — Separate Dev Servers (Next.js + FastAPI)
 
 - **Backend** (`backend/`): `.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000`
 - **Frontend** (repo root): `npm ci` then `npm run dev` (`http://localhost:3000`)
-
-If the FastAPI backend is offline locally, storage (`src/storage/`), ML scoring (`src/ml/classifier.ts`), and PDF exports (`src/report/pdf.ts`) fall back cleanly in-browser.
 
 ## Checks
 

@@ -80,7 +80,12 @@ async function requestRaw(
     }
   }
 
-  if ([502, 503, 504].includes(response.status)) {
+  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+
+  if (
+    [502, 503, 504].includes(response.status) ||
+    (response.status >= 500 && !contentType.includes("application/json"))
+  ) {
     throw new BackendUnavailableError(`Backend unavailable (${response.status})`);
   }
 

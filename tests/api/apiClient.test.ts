@@ -140,6 +140,21 @@ describe("apiClient and FastAPI-first storage", () => {
     expect(profile?.reach).toBe("shoulder");
   });
 
+  it("treats non-JSON 500 dev proxy failure as BackendUnavailableError and falls back", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response("Internal Server Error", {
+        status: 500,
+        headers: { "Content-Type": "text/plain" },
+      }),
+    ) as unknown as typeof fetch;
+
+    await expect(apiClient.fetchHealth()).rejects.toBeInstanceOf(BackendUnavailableError);
+
+    mockUpsert.mockResolvedValue({ error: null });
+    await saveSession(sampleSession);
+    expect(mockUpsert).toHaveBeenCalledTimes(1);
+  });
+
   it("propagates ApiRequestError (4xx) instead of silently falling back", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ detail: "Invalid session payload" }), {

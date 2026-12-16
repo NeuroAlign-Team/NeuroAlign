@@ -40,7 +40,8 @@ backend/.ruff_cache/
 *.sln
 *.sw?
 
-# Local AI agent customizations (ECC)
+# Local AI agent customizations (ECC / Next.js dev rules)
 .agents/
 ECC-main/
+AGENTS.md
 
