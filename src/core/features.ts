@@ -43,6 +43,11 @@ function smooth(previous: FrameFeatures | undefined, current: FrameFeatures): Fr
 
 const previousByCalibration = new WeakMap<Calibration, FrameFeatures>();
 
+/** Reset EMA smoothing state at session start without cloning away CalibrationMeta. */
+export function resetFeatureSmoothing(cal: Calibration): void {
+  previousByCalibration.delete(cal);
+}
+
 export function computeFeatures(_f: PoseFrame, _cal: Calibration): FrameFeatures {
   const f = _f;
   const cal = _cal;
@@ -82,6 +87,7 @@ export function computeFeatures(_f: PoseFrame, _cal: Calibration): FrameFeatures
   let shrugPct = 0;
   let torsoRatio = 1;
   let armAngle = 0;
+  let levelShouldersLiftSafe = false;
 
   if (leftShoulder && rightShoulder && activeShoulder && activeEar) {
     const shoulderMid = {
@@ -112,26 +118,88 @@ export function computeFeatures(_f: PoseFrame, _cal: Calibration): FrameFeatures
       cal.shoulderTilt0,
     );
     const shoulderWidth = Math.hypot(rightShoulder.x - leftShoulder.x, rightShoulder.y - leftShoulder.y);
-    const torsoScale = cal.torsoLen > 0 && currentTorsoLen > 0 ? currentTorsoLen / cal.torsoLen : 1;
-    // Keep normalization stable if the user rotates slightly in yaw, so 2D shoulderWidth
-    // compression does not inflate earShoulderRatio and mask a real shoulder shrug.
-    const effectiveShoulderWidth = Math.max(shoulderWidth, cal.shoulderWidth * torsoScale * 0.9);
-    const earShoulderRatio = effectiveShoulderWidth > 0
-      ? Math.hypot(activeEar.x - activeShoulder.x, activeEar.y - activeShoulder.y) / effectiveShoulderWidth
-      : cal.earShoulder0;
-    const earShrugPct = (cal.earShoulder0 - earShoulderRatio) / cal.earShoulder0 * 100;
-    let verticalShrugPct = earShrugPct;
-    if (meta?.earVertical0 && meta.earVertical0 > 0 && effectiveShoulderWidth > 0) {
-      const verticalRatio = (activeShoulder.y - activeEar.y) / effectiveShoulderWidth;
-      verticalShrugPct = (meta.earVertical0 - verticalRatio) / meta.earVertical0 * 100;
+    const dxShoulders = Math.abs(rightShoulder.x - leftShoulder.x);
+    const isSideProfile = !hipsFallback && currentTorsoLen > 0 && dxShoulders < currentTorsoLen * 0.25;
+    if (isSideProfile) {
+      // In side profile, 2D X displacement measures forward/back pitch rather than lateral lean.
+      trunkLean = 0;
     }
-    // Unilateral shoulder hike above trunk tilt also indicates a shrug even when head tilts away.
+
+    const earDist = Math.hypot(activeEar.x - activeShoulder.x, activeEar.y - activeShoulder.y);
+    const frontFacing = !isSideProfile &&
+      dxShoulders > Math.max(shoulderWidth * 0.65, currentTorsoLen * 0.35);
     const rawHikeDeg = Math.abs(shoulderTilt) - Math.abs(trunkLean);
     const activeRaisedHigher = cal.side === 'left'
       ? leftShoulder.y < rightShoulder.y
       : rightShoulder.y < leftShoulder.y;
-    const unilateralHikePct = activeRaisedHigher && rawHikeDeg > 3 ? rawHikeDeg * 1.25 : 0;
-    shrugPct = Math.max(earShrugPct, verticalShrugPct, unilateralHikePct);
+    const unilateralHikePct = frontFacing && activeRaisedHigher && rawHikeDeg > 8 ? rawHikeDeg - 5 : 0;
+
+    if (!frontFacing && meta?.worldEarVert0 && meta.worldEarVert0 > 0.05) {
+      const activeEarWorld = f.world[activeEarIndex];
+      const otherShoulderIndex = cal.side === 'left' ? RIGHT_SHOULDER : LEFT_SHOULDER;
+      const otherShoulderWorld = f.world[otherShoulderIndex];
+      const leftShoulderWorld = f.world[LEFT_SHOULDER];
+      const rightShoulderWorld = f.world[RIGHT_SHOULDER];
+      if (
+        validLandmark(activeEarWorld) && validLandmark(activeShoulderWorld) &&
+        validLandmark(otherShoulderWorld) && validLandmark(leftShoulderWorld) &&
+        validLandmark(rightShoulderWorld) && validLandmark(leftHipWorld) && validLandmark(rightHipWorld)
+      ) {
+        // Use 3D world meters in turned/side-profile views so 2D hip-sliding along loose clothes cannot fake a shrug.
+        const worldVert = activeShoulderWorld.y - activeEarWorld.y;
+        const worldEarShrugPct = (meta.worldEarVert0 - worldVert) / meta.worldEarVert0 * 100;
+        const sMidW = {
+          x: (leftShoulderWorld.x + rightShoulderWorld.x) / 2,
+          y: (leftShoulderWorld.y + rightShoulderWorld.y) / 2,
+          z: (leftShoulderWorld.z + rightShoulderWorld.z) / 2,
+        };
+        const hMidW = {
+          x: (leftHipWorld.x + rightHipWorld.x) / 2,
+          y: (leftHipWorld.y + rightHipWorld.y) / 2,
+          z: (leftHipWorld.z + rightHipWorld.z) / 2,
+        };
+        const upLen = Math.hypot(sMidW.x - hMidW.x, sMidW.y - hMidW.y, sMidW.z - hMidW.z);
+        let worldHikePct = 0;
+        // Skip opposite-shoulder comparison in full side profile where the far shoulder is occluded behind the chest.
+        if (!isSideProfile && upLen > 0.05 && meta.worldHike0 !== undefined) {
+          const worldHike = (
+            (activeShoulderWorld.x - otherShoulderWorld.x) * (sMidW.x - hMidW.x) +
+            (activeShoulderWorld.y - otherShoulderWorld.y) * (sMidW.y - hMidW.y) +
+            (activeShoulderWorld.z - otherShoulderWorld.z) * (sMidW.z - hMidW.z)
+          ) / upLen;
+          worldHikePct = ((worldHike - meta.worldHike0) / meta.worldEarVert0) * 100;
+        }
+        shrugPct = Math.max(worldEarShrugPct, worldHikePct);
+      }
+    } else {
+      const earShoulderRatio = shoulderWidth > 0 ? earDist / shoulderWidth : cal.earShoulder0;
+      const earShrugPct = (cal.earShoulder0 - earShoulderRatio) / cal.earShoulder0 * 100;
+      let combinedEarShrugPct = earShrugPct;
+      if (meta?.earVertical0 && meta.earVertical0 > 0 && shoulderWidth > 0) {
+        const verticalRatio = (activeShoulder.y - activeEar.y) / shoulderWidth;
+        const verticalShrugPct = (meta.earVertical0 - verticalRatio) / meta.earVertical0 * 100;
+        combinedEarShrugPct = (earShrugPct + verticalShrugPct) / 2;
+      }
+      const otherShoulder = cal.side === 'left' ? rightShoulder : leftShoulder;
+      const otherEar = cal.side === 'left' ? rightEar : leftEar;
+      let otherDrop = 0;
+      if (
+        otherEar && validLandmark(otherEar) &&
+        meta?.otherEarShoulder0 && meta.otherEarShoulder0 > 0 &&
+        meta?.otherEarVertical0 && meta.otherEarVertical0 > 0 &&
+        shoulderWidth > 0
+      ) {
+        const otherDist = Math.hypot(otherEar.x - otherShoulder.x, otherEar.y - otherShoulder.y);
+        const otherRadDrop = (meta.otherEarShoulder0 - otherDist / shoulderWidth) / meta.otherEarShoulder0 * 100;
+        const otherVertDrop = (meta.otherEarVertical0 - (otherShoulder.y - otherEar.y) / shoulderWidth) / meta.otherEarVertical0 * 100;
+        otherDrop = Math.max(0, (otherRadDrop + otherVertDrop) / 2);
+        // Subtract shared head-pitch/camera-tilt shift seen equally on the uninvolved shoulder.
+        const sharedShift = Math.min(24, otherDrop * 0.85);
+        combinedEarShrugPct = Math.max(0, combinedEarShrugPct - sharedShift);
+      }
+      levelShouldersLiftSafe = rawHikeDeg < 6 && otherDrop < 26;
+      shrugPct = Math.max(combinedEarShrugPct, unilateralHikePct);
+    }
   }
 
   if (worldUsable && activeShoulderWorld && activeElbowWorld && leftHipWorld && rightHipWorld) {
@@ -153,11 +221,10 @@ export function computeFeatures(_f: PoseFrame, _cal: Calibration): FrameFeatures
       y: (leftHipWorld.y + rightHipWorld.y) / 2,
       z: (leftHipWorld.z + rightHipWorld.z) / 2,
     };
-    if (!hipsFallback && meta?.trunkPitch0 !== undefined) {
-      const currentPitch = angleDegrees(shoulderMid.z - hipMid.z, hipMid.y - shoulderMid.y);
-      const pitchDelta = Math.abs(angleDeltaDegrees(currentPitch, meta.trunkPitch0));
-      // Use 3D torso pitch relative to calibration so stepping closer/farther does not fake forward lean.
-      torsoRatio = Math.min(1, Math.cos(pitchDelta * Math.PI / 180));
+    if (!hipsFallback && meta) {
+      const currentPitch = Math.abs(angleDegrees(shoulderMid.z - hipMid.z, hipMid.y - shoulderMid.y));
+      // Measure forward/back hunch against true vertical so leaning closer during calibration never locks in red alerts.
+      torsoRatio = Math.min(1, Math.cos(currentPitch * Math.PI / 180));
     }
     const torso = { x: hipMid.x - shoulderMid.x, y: hipMid.y - shoulderMid.y, z: hipMid.z - shoulderMid.z };
     const arm = { x: activeElbowWorld.x - activeShoulderWorld.x, y: activeElbowWorld.y - activeShoulderWorld.y, z: activeElbowWorld.z - activeShoulderWorld.z };
@@ -166,6 +233,16 @@ export function computeFeatures(_f: PoseFrame, _cal: Calibration): FrameFeatures
       const cosine = Math.max(-1, Math.min(1, (torso.x * arm.x + torso.y * arm.y + torso.z * arm.z) / denominator));
       armAngle = Math.acos(cosine) * 180 / Math.PI;
     }
+  }
+
+  // Allow natural scapular upward rotation (~6-11% from 30 to 90+ deg) during comfortable arm raises.
+  if (shrugPct > 0 && armAngle > 30) {
+    const naturalScapularLiftPct = Math.min(11, (armAngle - 30) * 0.18);
+    shrugPct = Math.max(0, shrugPct - naturalScapularLiftPct);
+  }
+  if (levelShouldersLiftSafe && armAngle > 30) {
+    // In front-facing raises with level shoulders and a relaxed opposite side, cap deltoid landmark drift below warning bounds.
+    shrugPct = Math.min(shrugPct, 14);
   }
 
   const raw: FrameFeatures = {

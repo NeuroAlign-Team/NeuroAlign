@@ -261,8 +261,10 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
 
   useEffect(() => {
     const plan = session.patientPlan;
-    if (plan?.status === "ready" && !plan.exercises.includes(exercise)) setExercise(plan.exercises[0]);
-  }, [exercise, session.patientPlan]);
+    if (!session.measuringReach && plan?.status === "ready" && !plan.exercises.includes(exercise)) {
+      setExercise(plan.exercises[0]);
+    }
+  }, [exercise, session.measuringReach, session.patientPlan]);
 
   useEffect(() => {
     if (screen === "setup" || screen === "placement") {
@@ -887,7 +889,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
               <section className="placement-screen flex flex-1 flex-col" aria-labelledby="placement-title">
                 <StepProgress current={1} language={language} />
                 <div className="placement-heading-row">
-                  <ScreenHeading id="placement-title" eyebrow={`${modeName(mode, language)} · ${activeArmCopy} — ${exerciseName(exercise, language)}`} title={copy("placement")} description={copy("placementLead")} className="placement-heading" />
+                  <ScreenHeading id="placement-title" eyebrow={`${practiceLabel(mode, patientProfile?.seated ?? true, language)} · ${activeArmCopy} — ${exerciseName(exercise, language)}`} title={copy("placement")} description={copy("placementLead")} className="placement-heading" />
                   <div className="placement-edition" aria-hidden="true"><span>02</span><i /><span>03</span></div>
                 </div>
                 <div className="placement-layout">
@@ -897,6 +899,36 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
                       <span className="placement-stage-status" role="status" aria-live="polite" data-ready={session.cameraStatus === "ready"}><i aria-hidden="true" className={session.cameraStatus === "ready" ? "is-ready" : ""} />{copy(session.cameraStatus === "ready" ? "cameraReady" : session.cameraStatus === "requesting" ? "loadingCamera" : "cameraOff")}</span>
                     </div>
                     <CameraView videoRef={session.attachVideo} poseCanvasRef={session.attachPoseOverlay} poseOverlayEnabled={session.poseOverlayEnabled} onTogglePoseOverlay={session.togglePoseOverlay} onSwitchCamera={() => void session.switchCamera()} cameraFacingMode={session.cameraFacingMode} light="green" cameraReady={session.cameraStatus === "ready"} language={language} showHud={false} placeholder="camera" />
+                    {session.cameraStatus === "ready" && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className={`mt-3 flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm ${
+                          session.framingStatus === "good"
+                            ? "border-[#79ba94]/30 bg-[#79ba94]/[.08] text-[#cfead9]"
+                            : "border-[#e3b969]/30 bg-[#e3b969]/[.08] text-[#f3dca8]"
+                        }`}
+                      >
+                        {session.framingStatus === "good" ? (
+                          <CheckCircle size={18} weight="fill" className="shrink-0 text-[#79ba94]" aria-hidden="true" />
+                        ) : (
+                          <WarningCircle size={18} weight="fill" className="shrink-0 text-[#e3b969]" aria-hidden="true" />
+                        )}
+                        <span>
+                          {copy(
+                            session.framingStatus === "good"
+                              ? "framingGood"
+                              : session.framingStatus === "top_clipped"
+                                ? "framingTopClipped"
+                                : session.framingStatus === "hips_missing"
+                                  ? "framingHipsMissing"
+                                : session.framingStatus === "turn_to_camera"
+                                  ? "framingTurnToCamera"
+                                  : "framingNoPerson",
+                          )}
+                        </span>
+                      </div>
+                    )}
                     {session.cameraStatus === "denied" || session.cameraStatus === "missing" || session.cameraStatus === "error" ? (
                       <div role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-[#e5908d]/25 bg-[#e5908d]/[.07] p-4 text-sm text-[#f2d2ce]"><WarningCircle size={20} className="mt-0.5 shrink-0" />{copy(session.cameraError)}</div>
                     ) : null}

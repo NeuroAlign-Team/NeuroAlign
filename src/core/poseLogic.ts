@@ -151,10 +151,34 @@ export function detectRaiseDirectionMismatch(frame: PoseFrame, side: Side, expec
   };
   const sideComp = dot3(horiz, lateralAxis);
   const frontComp = Math.abs(dot3(horiz, forwardAxis));
-  if (expected === 'front_raise') {
-    return sideComp > Math.max(0.08, frontComp * 1.45);
+
+  // Cross-check 2D image elbow abduction so monocular Z compression does not flag front raises as side raises.
+  const imgL = frame.image[11];
+  const imgR = frame.image[12];
+  // When turned sharply sideways to the camera, shoulder Z span is noisy so skip direction mismatch.
+  if (imgL && imgR && Math.abs(imgL.x - imgR.x) < 0.08) return false;
+  const imgActiveS = frame.image[side === 'left' ? 11 : 12];
+  const imgActiveE = frame.image[side === 'left' ? 13 : 14];
+  let elbowOut2d: number | null = null;
+  if (
+    imgL && imgR && imgActiveS && imgActiveE &&
+    imgL.visibility >= 0.5 && imgR.visibility >= 0.5 &&
+    imgActiveS.visibility >= 0.5 && imgActiveE.visibility >= 0.5
+  ) {
+    const sw2d = Math.hypot(imgL.x - imgR.x, imgL.y - imgR.y);
+    if (sw2d > 1e-4) {
+      elbowOut2d = Math.abs(imgActiveE.x - imgActiveS.x) / sw2d;
+    }
   }
-  return frontComp > Math.max(0.08, sideComp * 1.45);
+
+  if (expected === 'front_raise') {
+    const lateralWorld = sideComp > Math.max(0.14, frontComp * 1.8);
+    if (!lateralWorld) return false;
+    return elbowOut2d === null || elbowOut2d > 0.42 || sideComp > 0.22;
+  }
+  const forwardWorld = frontComp > Math.max(0.16, sideComp * 2.0);
+  if (!forwardWorld) return false;
+  return elbowOut2d === null || elbowOut2d < 0.28;
 }
 
 /** Detect lifting the unselected arm alone or raising both arms simultaneously. */
@@ -167,11 +191,30 @@ export function detectArmSelectionIssue(input: {
   targetAngle: number;
 }): ArmSelectionIssue | null {
   const { frame, activeSide, selectedVisible, selectedArmAngle, resetAngle, targetAngle } = input;
+  const imgL = frame.image[11];
+  const imgR = frame.image[12];
+  const imgHipL = frame.image[23];
+  const imgHipR = frame.image[24];
+  const torsoHeight2d = imgL && imgR && imgHipL && imgHipR
+    ? Math.abs(((imgHipL.y + imgHipR.y) / 2) - ((imgL.y + imgR.y) / 2))
+    : 0;
+  // When turned sideways to the camera, the far arm overlaps the torso and occludes.
+  if (imgL && imgR && Math.abs(imgL.x - imgR.x) < Math.max(0.08, torsoHeight2d * 0.35)) return null;
+
   const otherSide: Side = activeSide === 'left' ? 'right' : 'left';
   if (!isSelectedArmVisible(frame, otherSide)) return null;
 
+  const activeElbowImg = frame.image[activeSide === 'left' ? 13 : 14];
+  const otherElbowImg = frame.image[otherSide === 'left' ? 13 : 14];
+  if (
+    activeElbowImg && otherElbowImg &&
+    Math.hypot(otherElbowImg.x - activeElbowImg.x, otherElbowImg.y - activeElbowImg.y) < 0.06
+  ) {
+    return null;
+  }
+
   const otherArmAngle = measureWorldArmAngle(frame, otherSide);
-  const wrongHandThreshold = Math.max(28, Math.round(targetAngle * 0.68));
+  const wrongHandThreshold = Math.max(50, Math.round(targetAngle * 0.9));
   if (otherArmAngle === null || otherArmAngle < wrongHandThreshold) return null;
 
   const restingCutoff = Math.max(resetAngle + 5, 24);

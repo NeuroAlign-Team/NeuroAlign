@@ -10,6 +10,12 @@ export interface CalibrationMeta {
   calibratedWithHips: boolean;
   trunkPitch0?: number;
   earVertical0?: number;
+  earPerTorso0?: number;
+  otherEarShoulder0?: number;
+  otherEarVertical0?: number;
+  worldEarVert0?: number;
+  worldHike0?: number;
+  restingArmAngle0?: number;
 }
 
 const dimensionsByFrame = new WeakMap<PoseFrame, FrameDimensions>();

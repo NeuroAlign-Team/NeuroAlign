@@ -22,16 +22,16 @@ const preset = (
 
 export const PRESETS: Record<Mode, Record<Exercise, Thresholds>> = {
   stroke: {
-    // Provisional posture and shrug bounds aligned with webcam measurement sensitivity.
-    front_raise: preset(8, 12, 7, 11, 0.94, 0.9, 60),
-    side_raise: preset(8, 12, 7, 11, 0.94, 0.9, 60),
+    // Rehab posture and shrug bounds accounting for normal scapular elevation and webcam noise.
+    front_raise: preset(10, 16, 16, 24, 0.82, 0.74, 60),
+    side_raise: preset(10, 16, 16, 24, 0.82, 0.74, 60),
   },
   frozen: {
-    front_raise: preset(6, 10, 6, 10, 0.95, 0.91, 70),
-    side_raise: preset(6, 10, 6, 10, 0.95, 0.91, 70),
+    front_raise: preset(8, 14, 14, 22, 0.84, 0.76, 70),
+    side_raise: preset(8, 14, 14, 22, 0.84, 0.76, 70),
   },
   gym: {
-    front_raise: preset(4, 7, 5, 8, 0.96, 0.93, 90),
-    side_raise: preset(4, 7, 5, 8, 0.96, 0.93, 90),
+    front_raise: preset(6, 10, 12, 19, 0.86, 0.78, 90),
+    side_raise: preset(6, 10, 12, 19, 0.86, 0.78, 90),
   },
 };
