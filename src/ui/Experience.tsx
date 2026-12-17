@@ -572,25 +572,24 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
   }, [session.history, checkins, currentSide, currentSeated, mode, exercise]);
 
   async function downloadPdf() {
-    if (!session.summary || creatingReport) return;
+    const summary = session.summary;
+    if (!summary || creatingReport) return;
     setCreatingReport(true);
     setReportError(false);
     try {
-      const payload = {
-        summary: session.summary,
-        modeName: modeName(session.summary.mode, "en"),
-        exerciseName: exerciseName(session.summary.exercise, "en"),
-        side: side || patientProfile?.side || "right",
-        leanHistory: session.leanHistory,
-      };
+      const reportSide = side || patientProfile?.side || "right";
+      const reportCheckin = checkins.find((entry) => entry.sessionId === summary.id && entry.side === reportSide && entry.seated === currentSeated) ?? null;
       // Generate the downloadable report in the browser so a backend/report-service
       // error cannot prevent users from saving their session summary.
       const { buildReport } = await import("@/report/pdf");
-      const blob = await buildReport(session.summary, {
-        modeName: payload.modeName,
-        exerciseName: payload.exerciseName,
-        side: payload.side,
-        leanHistory: payload.leanHistory,
+      const blob = await buildReport(summary, {
+        modeName: modeName(summary.mode, "en"),
+        exerciseName: exerciseName(summary.exercise, "en"),
+        side: reportSide,
+        position: currentSeated ? "seated" : "standing",
+        painBefore: patientProfile?.painToday,
+        checkin: reportCheckin,
+        leanHistory: session.leanHistory,
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
