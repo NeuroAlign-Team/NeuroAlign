@@ -539,7 +539,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
   const stopReason = patientStopReason(patientProfile, language);
   const currentSide = patientProfile?.side ?? (side || "right");
   const currentSeated = patientProfile?.seated ?? true;
-  const { comparableSessions, trendExercise, trendKey } = useMemo(() => {
+  const { trendExercise, trendKey } = useMemo(() => {
     const checkedInAll = session.history
       .map((item) => ({
         session: item,
@@ -568,7 +568,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
       else if (recentPain <= earlierPain - 1 || recentDifficulty <= earlierDifficulty - 1 || recentForm >= earlierForm + 10 || recentAngle >= earlierAngle + 15) nextTrendKey = "trendImproving";
       else nextTrendKey = "trendSteady";
     }
-    return { comparableSessions: nextComparable, trendExercise: nextTrendExercise, trendKey: nextTrendKey };
+    return { trendExercise: nextTrendExercise, trendKey: nextTrendKey };
   }, [session.history, checkins, currentSide, currentSeated, mode, exercise]);
 
   async function downloadPdf() {
@@ -594,7 +594,7 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `neuroalign-session-${safeDateTag(session.summary.startedAt)}.pdf`;
+      link.download = `neuroalign-session-${safeDateTag(summary.startedAt)}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
