@@ -356,8 +356,8 @@ describe('RepTracker', () => {
     expect(events).toHaveLength(1);
     expect(events[0].valid).toBe(true);
 
-    // Clear sustained shrug (>= 24% red) blocks the rep.
-    for (const [t, angle, shrug] of [[1000, 10, 0], [1150, 30, 26], [1250, 48, 26], [1350, 62, 26], [1450, 53, 26], [1550, 45, 26], [1750, 12, 26]] as const) {
+    // Clear sustained shrug (>= 32% red) blocks the rep.
+    for (const [t, angle, shrug] of [[1000, 10, 0], [1150, 30, 36], [1250, 48, 36], [1350, 62, 36], [1450, 53, 36], [1550, 45, 36], [1750, 12, 36]] as const) {
       tracker.update(features(t, angle, 0, shrug));
     }
     expect(events).toHaveLength(2);
@@ -426,15 +426,15 @@ describe('RepTracker', () => {
     expect(events).toHaveLength(2);
     expect(events[1].valid).toBe(true);
 
-    // Sustained 4-frame red shrug blocks cleanly even at lower frame rates.
+    // A pronounced, sustained shrug blocks; ordinary shoulder movement stays below red.
     for (const [t, angle, shrug] of [
       [2000, 10, 0],
-      [2100, 28, 26],
-      [2150, 40, 26],
-      [2200, 50, 26],
-      [2300, 64, 26],
-      [2400, 50, 26],
-      [2450, 40, 26],
+      [2100, 28, 36],
+      [2150, 40, 36],
+      [2200, 50, 36],
+      [2300, 64, 36],
+      [2400, 50, 36],
+      [2450, 40, 36],
       [2500, 14, 0],
     ] as const) {
       tracker.update(features(t, angle, 0, shrug));
@@ -451,7 +451,7 @@ describe('RepTracker', () => {
     expect(first.message).toBe('lean_left');
     expect(first.audioCue).toBe('lean_left');
 
-    const second = tracker.update(features(1500, 45, 0, 17));
+    const second = tracker.update(features(1500, 45, 0, 23));
     expect(second.message).toBe('keep_shoulders_down');
     expect(second.audioCue).toBeUndefined();
   });
@@ -471,10 +471,10 @@ describe('RepTracker', () => {
     const tracker = new RepTracker(PRESETS.stroke.front_raise, (event) => events.push(event));
     for (const [t, angle, shrug] of [
       [1000, 15, 0],
-      [1033, 35, 26],
-      [1066, 50, 26],
-      [1099, 64, 26],
-      [1132, 65, 26],
+      [1033, 35, 36],
+      [1066, 50, 36],
+      [1099, 64, 36],
+      [1132, 65, 36],
       [1300, 45, 0],
       [1600, 15, 0],
     ] as const) {
@@ -482,6 +482,17 @@ describe('RepTracker', () => {
     }
     expect(events).toHaveLength(1);
     expect(events[0].valid).toBe(true);
+  });
+
+  it('counts a clean stroke raise with mild natural shoulder elevation', () => {
+    const events: RepEvent[] = [];
+    const tracker = new RepTracker(PRESETS.stroke.front_raise, (event) => events.push(event));
+    for (const [t, angle] of [[0, 10], [100, 28], [250, 40], [400, 55], [550, 65], [700, 45], [900, 10]] as const) {
+      tracker.update(features(t, angle, 0, 20));
+    }
+    expect(events).toHaveLength(1);
+    expect(events[0].valid).toBe(true);
+    expect(events[0].reasons).not.toContain('shrug');
   });
 
   it('ignores tiny resting sway near high resetAngle even when targetAngle is modest', () => {

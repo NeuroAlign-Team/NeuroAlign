@@ -22,9 +22,10 @@ const preset = (
 
 export const PRESETS: Record<Mode, Record<Exercise, Thresholds>> = {
   stroke: {
-    // Rehab posture and shrug bounds accounting for normal scapular elevation and webcam noise.
-    front_raise: preset(10, 16, 16, 24, 0.82, 0.74, 60),
-    side_raise: preset(10, 16, 16, 24, 0.82, 0.74, 60),
+    // Stroke practice needs extra tolerance for natural scapular movement and pose-estimation drift.
+    // Shoulder elevation is coaching-only until it is both pronounced and sustained.
+    front_raise: preset(10, 16, 22, 32, 0.82, 0.74, 60),
+    side_raise: preset(10, 16, 22, 32, 0.82, 0.74, 60),
   },
   frozen: {
     front_raise: preset(8, 14, 14, 22, 0.84, 0.76, 70),
