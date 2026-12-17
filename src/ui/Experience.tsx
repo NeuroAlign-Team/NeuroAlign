@@ -583,19 +583,15 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
         side: side || patientProfile?.side || "right",
         leanHistory: session.leanHistory,
       };
-      let blob: Blob;
-      try {
-        blob = await apiClient.generateSessionReportPdf(payload);
-      } catch (apiError) {
-        if (!(apiError instanceof BackendUnavailableError)) throw apiError;
-        const { buildReport } = await import("@/report/pdf");
-        blob = await buildReport(session.summary, {
-          modeName: payload.modeName,
-          exerciseName: payload.exerciseName,
-          side: payload.side,
-          leanHistory: payload.leanHistory,
-        });
-      }
+      // Generate the downloadable report in the browser so a backend/report-service
+      // error cannot prevent users from saving their session summary.
+      const { buildReport } = await import("@/report/pdf");
+      const blob = await buildReport(session.summary, {
+        modeName: payload.modeName,
+        exerciseName: payload.exerciseName,
+        side: payload.side,
+        leanHistory: payload.leanHistory,
+      });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -621,19 +617,9 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
       const trend = trendKey === "trendImproving" ? "improving"
         : trendKey === "trendHarder" ? "declining"
           : trendKey === "trendSteady" ? "steady" : "insufficient";
-      let blob: Blob;
-      try {
-        blob = await apiClient.generateProgressReportPdf({
-          profile: patientProfile,
-          entries,
-          plan: session.patientPlan,
-          trend,
-        });
-      } catch (apiError) {
-        if (!(apiError instanceof BackendUnavailableError)) throw apiError;
-        const { buildProgressReport } = await import("@/report/pdf");
-        blob = await buildProgressReport({ profile: patientProfile, entries, plan: session.patientPlan, trend });
-      }
+      // Keep progress-PDF downloads available when the report API is offline or rejects a request.
+      const { buildProgressReport } = await import("@/report/pdf");
+      const blob = await buildProgressReport({ profile: patientProfile, entries, plan: session.patientPlan, trend });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
