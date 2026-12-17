@@ -613,7 +613,10 @@ export default function NeuroAlignExperience({ language, setLanguage }: { langua
     setCreatingReport(true);
     setReportError(false);
     try {
-      const entries = comparableSessions.map(({ session: item, checkin }) => ({ session: item, checkin }));
+      const entries = session.history.map((item) => ({
+        session: item,
+        checkin: checkins.find((entry) => entry.sessionId === item.id && entry.side === currentSide && entry.seated === currentSeated) ?? null,
+      }));
       const trend = trendKey === "trendImproving" ? "improving"
         : trendKey === "trendHarder" ? "declining"
           : trendKey === "trendSteady" ? "steady" : "insufficient";

@@ -278,7 +278,7 @@ export async function buildReport(summary: SessionSummary, options: ReportOption
 
 export interface ProgressReportEntry {
   session: SessionSummary;
-  checkin: SessionCheckin;
+  checkin: SessionCheckin | null;
 }
 
 export type ProgressReportTrend = "improving" | "declining" | "steady" | "insufficient";
@@ -298,8 +298,11 @@ export async function buildProgressReport(input: {
   const sorted = [...entries].sort((a, b) => b.session.startedAt - a.session.startedAt);
   const average = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
   const latest = sorted.slice(0, 3);
+  const latestCheckins = sorted
+    .filter((entry): entry is ProgressReportEntry & { checkin: SessionCheckin } => entry.checkin !== null)
+    .slice(0, 3);
   const meanForm = latest.length ? average(latest.map(({ session }) => session.formScore)) : null;
-  const meanPain = latest.length ? average(latest.map(({ checkin }) => checkin.painAfter)) : null;
+  const meanPain = latestCheckins.length ? average(latestCheckins.map(({ checkin }) => checkin.painAfter)) : null;
   const bestAngle = Math.max(profile.baselineAngle, ...sorted.map(({ session }) => session.maxPainFreeAngle));
   const date = cleanPdfText(new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date()));
   const conditionName = profile.condition === "frozen" ? "Frozen shoulder" : profile.condition === "stroke" ? "Stroke" : profile.condition === "fracture" ? "Fracture recovery" : "Other";
@@ -417,7 +420,7 @@ export async function buildProgressReport(input: {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.setTextColor(...muted);
-    doc.text("No saved sessions are available yet. Complete a session and save its check-in to start your history.", 18, y + 7, { maxWidth: 174 });
+    doc.text("No saved practice sessions are available yet.", 18, y + 7, { maxWidth: 174 });
     y += 15;
   }
   for (const { session, checkin } of rows) {
@@ -444,7 +447,7 @@ export async function buildProgressReport(input: {
     doc.text(`${session.trueReps} / ${session.blockedReps}`, columns[2] + 2, y + 5);
     doc.text(`${session.formScore}%`, columns[3] + 2, y + 5);
     doc.text(`${session.maxPainFreeAngle}°`, columns[4] + 2, y + 5);
-    doc.text(`${checkin.painAfter}/10 · ${checkin.difficulty}/4`, columns[5] + 2, y + 5);
+    doc.text(checkin ? `${checkin.painAfter}/10 · ${checkin.difficulty}/4` : "—", columns[5] + 2, y + 5);
     y += 9;
   }
   if (y > pageHeight - 48) {
